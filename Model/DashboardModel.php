@@ -6,13 +6,15 @@ require_once __DIR__ . '/AttendanceModel.php';
 
 final class DashboardModel
 {
-    /** Đọc các KPI, chấm công, hoạt động tuần và cảnh báo cho ngày đã chọn. */
+    /** Đọc các KPI, chấm công và hoạt động tuần cho ngày đã chọn. */
     public function findOverview(string $date): array
     {
         $pdo = Database::getConnection();
-        $totalEmployees = (int)$pdo->query('SELECT COUNT(*) FROM NhanVien')->fetchColumn();
+        $activeEmployee = Database::activeEmployeePredicate('', $pdo);
+        $activeEmployeeNv = Database::activeEmployeePredicate('nv', $pdo);
+        $totalEmployees = (int)$pdo->query('SELECT COUNT(*) FROM NhanVien WHERE ' . $activeEmployee)->fetchColumn();
         $registeredEmployees = (int)$pdo->query(
-            'SELECT COUNT(DISTINCT MaNV) FROM FaceEmbedding'
+            'SELECT COUNT(DISTINCT fe.MaNV) FROM FaceEmbedding fe INNER JOIN NhanVien nv ON nv.MaNV = fe.MaNV WHERE ' . $activeEmployeeNv
         )->fetchColumn();
 
         $attendanceRows = (new AttendanceModel())->findDaily($date);
@@ -80,14 +82,15 @@ final class DashboardModel
         $weekStart = (new DateTimeImmutable($date, new DateTimeZone('Asia/Ho_Chi_Minh')))
             ->modify('-6 days')
             ->format('Y-m-d');
-        $weeklyStatement = $pdo->prepare(<<<'SQL'
+        $weeklyStatement = $pdo->prepare(<<<SQL
             SELECT
-                DATE(GioVao) AS Ngay,
-                COUNT(MaCC) AS SoNguoiVao,
-                SUM(CASE WHEN GioRa IS NOT NULL THEN 1 ELSE 0 END) AS SoNguoiRa
-            FROM ChamCong
-            WHERE GioVao >= :week_start AND GioVao < :day_after
-            GROUP BY DATE(GioVao)
+                DATE(CC.GioVao) AS Ngay,
+                COUNT(CC.MaCC) AS SoNguoiVao,
+                SUM(CASE WHEN CC.GioRa IS NOT NULL THEN 1 ELSE 0 END) AS SoNguoiRa
+            FROM ChamCong CC
+            INNER JOIN NhanVien NV ON NV.MaNV = CC.MaNV AND {$activeEmployeeNv}
+            WHERE CC.GioVao >= :week_start AND CC.GioVao < :day_after
+            GROUP BY DATE(CC.GioVao)
             ORDER BY Ngay ASC
             SQL);
         $weeklyStatement->execute([
@@ -114,26 +117,11 @@ final class DashboardModel
             ];
         }
 
-        $alerts = $pdo->query(<<<'SQL'
-            SELECT
-                NV.HoTen,
-                COALESCE(BH.TenBieuHien, LCB.TenLoaiCB) AS LoaiCanhBao,
-                CB.ThoiGian
-            FROM CanhBao CB
-            LEFT JOIN NhanVien NV ON NV.MaNV = CB.MaNV
-            LEFT JOIN LoaiCanhBao LCB ON LCB.MaLoaiCB = CB.MaLoaiCB
-            LEFT JOIN LichSuTrangThai TT ON TT.MaTT = CB.MaTT
-            LEFT JOIN DanhMucBieuHien BH ON BH.MaBieuHien = TT.MaBieuHien
-            ORDER BY CB.ThoiGian DESC, CB.MaCB DESC
-            LIMIT 5
-            SQL)->fetchAll();
-
         return [
             'date' => $date,
             'summary' => $summary,
             'attendance' => $attendanceRows,
             'weekly' => $weekly,
-            'alerts' => $alerts,
         ];
     }
 

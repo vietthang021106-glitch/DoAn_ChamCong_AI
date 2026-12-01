@@ -32,6 +32,12 @@ final class AttendanceController
             $this->scanHistoryIndex();
             return;
         }
+        if ($activeTab === 'live') {
+            // The admin attendance history no longer embeds a second camera.
+            // Keep the old URL compatible by sending it to the dedicated kiosk.
+            header('Location: /?action=man-hinh-cham-cong', true, 302);
+            return;
+        }
         if ($activeTab !== 'attendance') {
             http_response_code(404);
             return;
@@ -46,6 +52,8 @@ final class AttendanceController
         $employees = [];
         $error = null;
         $keyword = trim((string)($_GET['keyword'] ?? ''));
+        $status = trim((string)($_GET['status'] ?? ''));
+        $allowedStatuses = ['', 'not_checked', 'on_time_in', 'late', 'working', 'on_time_out', 'early', 'completed'];
         $page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
         $page = is_int($page) ? $page : 1;
@@ -59,6 +67,10 @@ final class AttendanceController
         }
         if (mb_strlen($keyword, 'UTF-8') > 100) {
             $errors['keyword'] = 'Từ khóa không được vượt quá 100 ký tự.';
+        }
+        if (!in_array($status, $allowedStatuses, true)) {
+            $errors['status'] = 'Trạng thái chấm công không hợp lệ.';
+            $status = '';
         }
 
         if ($fromDate === '') {
@@ -98,14 +110,14 @@ final class AttendanceController
             if ($errors === []) {
                 $isDaily = $fromDate === $toDate;
                 $totalRows = $isDaily
-                    ? $this->attendance->countDaily($fromDate, $employeeId, $keyword)
-                    : $this->attendance->countHistory($fromDate, $toDate, $employeeId, $keyword);
+                    ? $this->attendance->countDaily($fromDate, $employeeId, $keyword, $status)
+                    : $this->attendance->countHistory($fromDate, $toDate, $employeeId, $keyword, $status);
                 $totalPages = max(1, (int)ceil($totalRows / $limit));
                 $page = min($page, $totalPages);
                 $offset = ($page - 1) * $limit;
                 $attendanceRows = $isDaily
-                    ? $this->attendance->findDaily($fromDate, $employeeId, $keyword, $limit, $offset)
-                    : $this->attendance->findHistory($fromDate, $toDate, $employeeId, $keyword, $limit, $offset);
+                    ? $this->attendance->findDaily($fromDate, $employeeId, $keyword, $limit, $offset, $status)
+                    : $this->attendance->findHistory($fromDate, $toDate, $employeeId, $keyword, $limit, $offset, $status);
                 foreach ($attendanceRows as &$row) {
                     $statuses = $this->calculateStatuses(
                         $row['GioBatDau'] ?? null,
@@ -127,6 +139,25 @@ final class AttendanceController
         $isDaily = $fromDate === $toDate;
         $pageTitle = 'Chấm công';
         require __DIR__ . '/../View/attendance.php';
+    }
+
+    /** JSON feed chỉ đọc cho bảng lượt chấm công mới nhất trên màn hình giám sát. */
+    public function liveAttendanceFeed(): void
+    {
+        AuthController::requireAdmin();
+        try {
+            $this->jsonResponse([
+                'success' => true,
+                'recent' => $this->attendance->findRecentPunches(6),
+                'server_time' => (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('H:i:s d/m/Y'),
+            ], 200);
+        } catch (Throwable $exception) {
+            error_log('Live attendance feed read failed: ' . $exception->getMessage());
+            $this->jsonResponse([
+                'success' => false,
+                'message' => 'Không thể cập nhật dữ liệu chấm công.',
+            ], 503);
+        }
     }
 
     /** Filter and render the administrator-only rejected-scan history. */

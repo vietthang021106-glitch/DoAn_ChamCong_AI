@@ -14,5 +14,40 @@ venv/
 *.mdf
 *.ldf
 database_before_cleanup.sql
+/database_backups/
 .DS_Store
 Thumbs.db
+
+# Local Fine-tuned clone runtime and private model artifacts
+/runtime/
+/models/**/*.onnx
+*.secret
+
+# Local secrets and biometric/runtime data
+.env*
+!.env.example
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+**/venv/
+**/node_modules/
+**/dataset/
+**/gallery/
+**/embeddings/
+**/uploads/
+**/logs/
+**/runtime/
+**/checkpoints/
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+
+# Local test DB credentials must remain outside Git
+.mysql-test-secret
+*.secret

@@ -10,6 +10,7 @@ Schema bổ sung (đã tạo ngoài code):
     ChamCong.MaCa — FK tới CaLamViec
 """
 
+import os
 import pyodbc
 from datetime import date as _date
 
@@ -19,11 +20,16 @@ from datetime import date as _date
 # ============================================================
 
 def get_connection():
-    """Open a short-lived pyodbc connection to the legacy SQL Server database."""
+    """Connect only to the clone's separately named legacy test database."""
+    database_name = os.getenv("SQLSERVER_DATABASE", "DoAn_ChamCong_AI_Finetuned_Test").strip()
+    if database_name.casefold() in {"doan_chamcong_ai", "doan_chamcong_ai_mariadb"}:
+        raise RuntimeError("Refusing to connect the clone to a production database name.")
+    driver = os.getenv("SQLSERVER_ODBC_DRIVER", "ODBC Driver 17 for SQL Server")
+    server = os.getenv("SQLSERVER_SERVER", "localhost")
     conn_str = (
-        "Driver={ODBC Driver 17 for SQL Server};"
-        "Server=localhost;"
-        "Database=DoAn_ChamCong_AI;"
+        f"Driver={{{driver}}};"
+        f"Server={server};"
+        f"Database={database_name};"
         "Trusted_Connection=yes;"
     )
     return pyodbc.connect(conn_str, timeout=5)
@@ -542,192 +548,6 @@ def get_health_chart_data(limit=20):
         return list(reversed(rows))
     finally:
         conn.close()
-
-
-# ============================================================
-# ============================================================
-# LichSuTrangThai (AI)
-#
-# Schema thật:
-#   MaTT, MaNV, MaBieuHien, ThoiGian
-# ============================================================
-
-_STATE_TO_BIEU_HIEN = {
-    "binh_thuong": 1,
-    "buon_ngu":    2,
-    "guc_dau":     3,
-    "meo_mieng":   4,
-}
-
-_STATE_ALIASES = {
-    "bình thường":  "binh_thuong",
-    "binh thuong":  "binh_thuong",
-    "buồn ngủ":     "buon_ngu",
-    "buon ngu":     "buon_ngu",
-    "gục đầu":      "guc_dau",
-    "guc dau":      "guc_dau",
-    "méo miệng":    "meo_mieng",
-    "meo mieng":    "meo_mieng",
-}
-
-
-def get_ma_bieu_hien(trang_thai):
-    if trang_thai is None:
-        return 1
-    key = str(trang_thai).strip().lower()
-    key = _STATE_ALIASES.get(key, key)
-    return _STATE_TO_BIEU_HIEN.get(key, 1)
-
-
-def insert_trang_thai(ma_nv, trang_thai, gia_tri=None):
-    """
-    Lưu trạng thái AI.
-    gia_tri nhận để tương thích với ai_engine nhưng
-    DB không có cột GiaTri — bỏ qua.
-    Trả về MaTT vừa INSERT.
-    """
-    ma_bieu_hien = get_ma_bieu_hien(trang_thai)
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO LichSuTrangThai (MaNV, MaBieuHien, ThoiGian)
-            OUTPUT INSERTED.MaTT
-            VALUES (?, ?, GETDATE())
-        """, (ma_nv, ma_bieu_hien))
-        row = cursor.fetchone()
-        conn.commit()
-        return int(row[0]) if row else None
-    finally:
-        conn.close()
-
-
-# ============================================================
-# CanhBao (AI)
-#
-# Schema thật:
-#   MaCB, MaNV, MaLoaiCB, NoiDung, ThoiGian, MaTT, MaTB
-# ============================================================
-
-def insert_canh_bao(
-    ma_nv,
-    loai_canh_bao,
-    mo_ta,
-    gia_tri=None,
-    ma_tt=None,
-    ma_tb=1,
-    ma_loai_cb=1
-):
-    """
-    Lưu cảnh báo AI.
-    EAR / Tilt được gộp vào NoiDung vì DB không có cột GiaTri riêng.
-    """
-    noi_dung = str(loai_canh_bao)
-    if mo_ta:
-        noi_dung += f": {mo_ta}"
-    if gia_tri is not None:
-        noi_dung += f" | GiaTri={gia_tri}"
-
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO CanhBao
-                (MaNV, MaLoaiCB, NoiDung, ThoiGian, MaTT, MaTB)
-            VALUES (?, ?, ?, GETDATE(), ?, ?)
-        """, (ma_nv, ma_loai_cb, noi_dung, ma_tt, ma_tb))
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def get_recent_canh_bao(limit=10):
-    """
-    Trả về: (HoTen, LoaiCanhBao, NoiDung, ThoiGian)
-    """
-    limit = _safe_limit(limit, default=10)
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(f"""
-            SELECT TOP {limit}
-
-                NV.HoTen,
-
-                COALESCE(
-                    BH.TenBieuHien,
-                    LCB.TenLoaiCB
-                ) AS LoaiCanhBao,
-
-                CB.NoiDung,
-
-                CB.ThoiGian
-
-            FROM CanhBao CB
-
-            JOIN NhanVien NV
-                ON CB.MaNV = NV.MaNV
-
-            LEFT JOIN LoaiCanhBao LCB
-                ON CB.MaLoaiCB = LCB.MaLoaiCB
-
-            LEFT JOIN LichSuTrangThai TT
-                ON CB.MaTT = TT.MaTT
-
-            LEFT JOIN DanhMucBieuHien BH
-                ON TT.MaBieuHien = BH.MaBieuHien
-
-            ORDER BY CB.ThoiGian DESC
-        """)
-        return cursor.fetchall()
-    finally:
-        conn.close()
-
-def get_employee_alert_history(ma_nv, limit=20):
-    limit = _safe_limit(limit, default=20)
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(f"""
-            SELECT TOP {limit}
-                COALESCE(BH.TenBieuHien, LCB.TenLoaiCB) AS LoaiCanhBao,
-                CB.NoiDung,
-                CB.ThoiGian
-            FROM CanhBao CB
-            LEFT JOIN LoaiCanhBao LCB ON CB.MaLoaiCB = LCB.MaLoaiCB
-            LEFT JOIN LichSuTrangThai TT ON CB.MaTT = TT.MaTT
-            LEFT JOIN DanhMucBieuHien BH ON TT.MaBieuHien = BH.MaBieuHien
-            WHERE CB.MaNV = ?
-            ORDER BY CB.ThoiGian DESC
-        """, (ma_nv,))
-        return cursor.fetchall()
-    finally:
-        conn.close()
-
-
-def get_alert_count_by_date(target_date):
-    """Số cảnh báo AI theo ngày được chọn (parameterized)."""
-    if isinstance(target_date, str):
-        from datetime import datetime
-        target_date = datetime.strptime(target_date, '%Y-%m-%d').date()
-
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT COUNT(*)
-            FROM CanhBao
-            WHERE CAST(ThoiGian AS DATE) = ?
-        """, (target_date,))
-        row = cursor.fetchone()
-        return int(row[0]) if row else 0
-    finally:
-        conn.close()
-
-
-def get_today_alert_count():
-    """Wrapper backward-compatible: số cảnh báo hôm nay."""
-    return get_alert_count_by_date(_date.today())
 
 
 # ============================================================

@@ -191,7 +191,7 @@ class FaceApiTests(unittest.TestCase):
     def test_flask_dashboard_renders_php_enrollment_link_and_three_snapshot_ui(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"/DoAn_ChamCong_AI/?action=index", response.data)
+        self.assertIn(b"http://127.0.0.1:8081/?action=index", response.data)
         self.assertIn(b"/api/face/recognition-sessions", response.data)
         self.assertNotIn(b"face-enrollment-preview", response.data)
 

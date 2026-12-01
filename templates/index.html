@@ -56,10 +56,6 @@
       <span class="nav-icon"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></span>
       Camera AI
     </button>
-    <button class="nav-item" data-section="alerts">
-      <span class="nav-icon"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
-      Cảnh báo
-    </button>
     <div class="nav-section-label">Hỗ trợ</div>
     <button class="nav-item" data-section="health">
       <span class="nav-icon"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 000-7.78z"/></svg></span>
@@ -82,7 +78,6 @@
     <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
   <div id="topbar-date" class="topbar-date"></div>
-  <div style="margin-left:4px;"><span id="ai-status-badge" class="ai-badge none">Khởi động...</span></div>
   <div class="topbar-right">
     <div class="user-menu">
       <button class="user-btn" id="userBtn" aria-label="Tài khoản">
@@ -139,10 +134,9 @@
   <!-- hidden KPI spans for JS -->
   <span id="kpi-dang-lam" style="display:none;"></span>
   <span id="kpi-ve-som" style="display:none;"></span>
-  <span id="kpi-canh-bao" style="display:none;"></span>
   <span id="chamcong-badge" style="display:none;"></span>
 
-  <div class="content-grid-7030">
+  <div class="content-grid-7030" style="grid-template-columns:1fr;">
     <div class="panel">
       <div class="panel-header">
         <span class="panel-title">Tình trạng hôm nay</span>
@@ -153,14 +147,6 @@
         <div class="stat-list-item"><span class="stat-list-label"><span class="stat-list-dot" style="background:var(--primary);"></span>Đang làm việc</span><span class="stat-list-value" id="leg-dang-lam">--</span></div>
         <div class="stat-list-item"><span class="stat-list-label"><span class="stat-list-dot" style="background:var(--danger);"></span>Về sớm</span><span class="stat-list-value" id="leg-ve-som">--</span></div>
         <div class="stat-list-item"><span class="stat-list-label"><span class="stat-list-dot" style="background:var(--text-muted);"></span>Chưa chấm công</span><span class="stat-list-value" id="leg-chua-cham">--</span></div>
-      </div>
-    </div>
-    <div class="right-col">
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Cảnh báo gần đây</span>
-        </div>
-        <div id="cam-alerts-body"><div class="alert-list-item" style="padding:12px 16px;color:var(--text-muted);font-size:12.5px;">Đang tải...</div></div>
       </div>
     </div>
   </div>
@@ -347,42 +333,13 @@
     <div class="cam-feed-wrap"><img id="camera-feed" src="{{ url_for('video_feed') }}" alt="Camera stream AI"></div>
     <div class="cam-side">
       <div class="panel" style="margin:0;">
-        <div class="panel-header"><span class="panel-title">AI Status</span></div>
         <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
-          <div><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">Trạng thái</div><span id="cam-ai-badge" class="ai-badge none">--</span></div>
-          <div><div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">EAR Score</div><span id="cam-ear-display" class="ai-badge none" style="font-size:10.5px;">EAR --</span></div>
-          <hr style="border:0;border-top:1px solid var(--border);width:100%;">
           <div style="font-weight:600;">Nhận diện khuôn mặt</div>
           <button class="btn btn-primary" id="face-recognition-toggle" onclick="toggleFaceRecognition()">Bắt đầu nhận diện</button>
           <div id="face-recognition-result" class="text-sm text-muted" aria-live="polite">Chưa chạy</div>
           <div class="text-xs text-muted">Chỉ kiểm thử nhận diện; không tự động chấm công.</div>
         </div>
       </div>
-      <div class="panel" style="margin:0;">
-        <div class="panel-header"><span class="panel-title">Cảnh báo gần đây</span></div>
-        <div id="cam-alerts-side" style="max-height:240px;overflow-y:auto;"><div style="padding:12px 16px;color:var(--text-muted);font-size:12px;">Đang tải...</div></div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- ====== SECTION: ALERTS ====== -->
-<div class="content-section" id="sec-alerts">
-  <div class="section-header">
-    <div>
-      <div class="section-title">Cảnh báo AI</div>
-      <div class="section-subtitle">Lịch sử cảnh báo phát hiện bất thường</div>
-    </div>
-  </div>
-  <div class="panel" style="margin:0;">
-    <div class="panel-header">
-      <span class="panel-title">10 cảnh báo gần nhất</span>
-    </div>
-    <div style="overflow-x:auto;">
-      <table class="data-table" id="alert-table">
-        <thead><tr><th>Nhân viên</th><th>Loại</th><th>Mô tả</th><th>Thời gian</th></tr></thead>
-        <tbody id="alert-tbody"><tr><td colspan="4" class="td-empty">Đang tải...</td></tr></tbody>
-      </table>
     </div>
   </div>
 </div>
@@ -491,48 +448,10 @@
   </div>
 </div>
 
-<!-- ================================================================
-     MODAL: ĐĂNG KÝ KHUÔN MẶT
-================================================================ -->
-<div class="modal-backdrop" id="modal-face" role="dialog" aria-modal="true" aria-labelledby="modal-face-title">
-  <div class="modal">
-    <div class="modal-header">
-      <div>
-        <div class="modal-title" id="modal-face-title">Đăng ký khuôn mặt</div>
-        <div class="modal-subtitle" id="modal-face-sub">--</div>
-      </div>
-      <button class="modal-close" onclick="closeFaceModal()" aria-label="Đóng">
-        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-    </div>
-    <div class="modal-body">
-      <div id="face-enrollment-body" style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(200px,1fr);gap:16px;align-items:start;">
-        <img id="face-enrollment-preview" src="{{ url_for('video_feed') }}" alt="Camera đăng ký khuôn mặt" style="width:100%;aspect-ratio:4/3;object-fit:cover;background:#111;border-radius:4px;">
-        <div>
-          <div id="face-enrollment-pose" style="font-size:18px;font-weight:650;margin-bottom:8px;">Chuẩn bị đăng ký</div>
-          <div id="face-enrollment-current" class="text-sm text-muted" style="margin-bottom:6px;">Đang kiểm tra hướng đầu...</div>
-          <div id="face-enrollment-progress" class="text-sm text-muted" style="margin-bottom:12px;">5 hướng: thẳng, trái, phải, lên, xuống</div>
-          <div id="face-enrollment-message" class="text-sm" style="min-height:40px;margin-bottom:12px;" aria-live="polite">Hướng đúng ổn định 0.8 giây sẽ tự chụp.</div>
-          <button class="btn btn-primary" id="face-enrollment-capture" onclick="captureFaceAngle()" disabled>Chụp góc này</button>
-        </div>
-      </div>
-      <div id="face-enrollment-complete" hidden>
-        <div style="font-size:18px;font-weight:650;margin-bottom:14px;">✓ Hoàn tất thêm nhân viên</div>
-        <div class="form-control-static" style="margin-bottom:8px;">✓ <span id="face-complete-name"></span></div>
-        <div class="form-control-static" style="margin-bottom:8px;">✓ <span id="face-complete-code"></span></div>
-        <div class="form-control-static" style="margin-bottom:8px;">✓ Vai trò: <span id="face-complete-role"></span></div>
-        <div class="form-control-static">✓ Khuôn mặt: Đã đăng ký</div>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-ghost" id="face-modal-close-btn" onclick="closeFaceModal()">Hủy</button>
-    </div>
-  </div>
-</div>
-
 <div id="toast-container"></div>
 <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
 <script>
+const _phpEmployeeUrl = {{ php_employee_url|tojson }};
 /* =====================================================================
    NAVIGATION — Section switching
    ===================================================================== */
@@ -609,7 +528,6 @@ function initials(n){if(!n)return'?';const p=n.trim().split(' ');return p.length
 function fmtTime(s){if(!s)return'--';const m=s.match(/(\d{2}):(\d{2})(?::(\d{2}))?/);return m?`${m[1]}:${m[2]}`:s;}
 function badgeVao(t){if(!t||t==='Chưa chấm công')return`<span class="badge badge-gray">${t||'Chưa chấm công'}</span>`;if(t==='Đúng giờ')return`<span class="badge badge-green">Đúng giờ</span>`;if(t==='Đi trễ')return`<span class="badge badge-orange">Đi trễ</span>`;return`<span class="badge badge-gray">${t}</span>`;}
 function badgeRa(t){if(!t||t==='--')return'<span class="text-xs text-muted">--</span>';if(t==='Đang làm việc')return`<span class="badge badge-blue">Đang làm việc</span>`;if(t==='Đúng giờ')return`<span class="badge badge-green">Đúng giờ</span>`;if(t==='Về sớm')return`<span class="badge badge-red">Về sớm</span>`;return`<span class="badge badge-gray">${t}</span>`;}
-function badgeAlert(l){if(!l)return`<span class="badge badge-gray">--</span>`;const lc=l.toLowerCase();if(lc.includes('ngu')||lc.includes('buồn'))return`<span class="badge badge-red">${l}</span>`;if(lc.includes('guc')||lc.includes('tilt'))return`<span class="badge badge-orange">${l}</span>`;return`<span class="badge badge-gray">${l}</span>`;}
 function getTodayStr(){const n=new Date();return`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;}
 function normVi(s){return(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\u0111/g,'d').replace(/\u0110/g,'D').toLowerCase();}
 
@@ -714,9 +632,7 @@ const CB={responsive:true,maintainAspectRatio:false,animation:{duration:300},
 function onSectionEnter(sec) {
   if (sec === 'employees') initEmployeesSection();
   if (sec === 'attendance') initAttendanceSection();
-  if (sec === 'alerts') fetchAlerts();
   if (sec === 'health') fetchHealth();
-  if (sec === 'camera') syncCameraSection();
 }
 
 function initAttendanceSection() {
@@ -737,16 +653,6 @@ function initDashboardCharts() {
   fetchWeekly();
 }
 
-function syncCameraSection() {
-  const badge = document.getElementById('ai-status-badge');
-  const camBadge = document.getElementById('cam-ai-badge');
-  if(badge && camBadge){ camBadge.textContent = badge.textContent; camBadge.className = badge.className; }
-  const ca = document.getElementById('cam-alerts-body');
-  const cs = document.getElementById('cam-alerts-side');
-  if(ca && cs) cs.innerHTML = ca.innerHTML;
-}
-
-
 /* =====================================================================
    FETCH: DASHBOARD
    ===================================================================== */
@@ -762,7 +668,6 @@ function fetchDashboard(dateOverride){
     document.getElementById('kpi-di-tre').textContent=s.DiTre??'--';
     document.getElementById('kpi-ve-som').textContent=s.VeSom??'--';
     document.getElementById('kpi-chua-cham').textContent=s.ChuaChamCong??'--';
-    document.getElementById('kpi-canh-bao').textContent=s.CanhBaoHomNay??'--';
     const cb=document.getElementById('chamcong-badge');if(cb) cb.textContent=`${s.DaChamCong??0}/${s.TongNhanVien??0} người`;
     const sub=document.getElementById('kpi-da-cham-sub');if(sub) sub.textContent=`/ ${s.TongNhanVien??'--'} nhân viên`;
     const dungGio=recs.filter(r=>r.TrangThaiVao==='Đúng giờ'&&r.TrangThaiRa!=='Về sớm').length;
@@ -796,47 +701,14 @@ function fetchHealth(){
   }).catch(e=>console.error('[health]',e));
 }
 
-/* FETCH: ALERTS */
-function fetchAlerts(){
-  fetch('/api/get_alerts?limit=10').then(r=>r.json()).then(data=>{
-    const tb=document.getElementById('alert-tbody');
-    if(tb){if(!data.length){tb.innerHTML='<tr><td colspan="4" class="td-empty">Chưa có cảnh báo</td></tr>';}else{tb.innerHTML=data.map(r=>`<tr><td class="fw-600">${r.HoTen}</td><td>${badgeAlert(r.LoaiCanhBao)}</td><td class="text-xs text-muted">${r.MoTa||'--'}</td><td class="text-xs text-muted tabular">${r.ThoiGian}</td></tr>`).join('');}}
-    // Dashboard alerts panel
-    const today=new Date().toDateString();
-    const ta=data.filter(r=>{if(!r.ThoiGian||r.ThoiGian==='--')return false;try{return new Date(r.ThoiGian).toDateString()===today;}catch{return false;}});
-    const cb=document.getElementById('cam-alerts-body');
-    if(cb){if(!ta.length){cb.innerHTML='<div class="alert-list-item"><span class="text-xs text-muted">Không có cảnh báo hôm nay</span></div>';}else{cb.innerHTML=ta.slice(0,5).map(r=>{const l=(r.LoaiCanhBao||'').toLowerCase();const dc=l.includes('ngu')||l.includes('buồn')?'alert-dot-red':l.includes('guc')||l.includes('tilt')?'alert-dot-orange':'alert-dot-gray';return`<div class="alert-list-item"><span class="alert-dot ${dc}"></span><div style="flex:1;min-width:0;"><div class="alert-name">${r.HoTen}</div><div class="alert-type">${r.LoaiCanhBao||'--'}</div></div><span class="alert-time">${fmtTime(r.ThoiGian)}</span></div>`;}).join('');}}
-    // Sync to camera section
-    const cs=document.getElementById('cam-alerts-side');if(cs&&cb) cs.innerHTML=cb.innerHTML;
-  }).catch(e=>console.error('[alerts]',e));
-}
-
-/* FETCH: AI STATUS */
-function fetchAiStatus(){
-  fetch('/api/ai_status').then(r=>r.json()).then(data=>{
-    const badge=document.getElementById('ai-status-badge');
-    const M={binh_thuong:{label:'Bình thường',cls:'normal'},buon_ngu:{label:'Buồn ngủ',cls:'warning'},guc_dau:{label:'Gục đầu',cls:'tilt'},khong_co_khuon_mat:{label:'Không phát hiện',cls:'none'}};
-    const info=M[data.state]||{label:data.state||'N/A',cls:'none'};
-    if(badge){badge.textContent=info.label;badge.className=`ai-badge ${info.cls}`;}
-    // Camera section sync
-    const camBadge=document.getElementById('cam-ai-badge');
-    if(camBadge){camBadge.textContent=info.label;camBadge.className=`ai-badge ${info.cls}`;}
-    const ear=document.getElementById('cam-ear-display');
-    if(ear){ear.textContent=`EAR ${data.ear??'--'}`;ear.className=`ai-badge ${data.state==='buon_ngu'?'warning':'none'}`;ear.style.fontSize='10.5px';}
-  }).catch(e=>console.error('[ai_status]',e));
-}
-
 /* =====================================================================
    POLLING
    ===================================================================== */
 function initPolling(){
   const today=getTodayStr(); selectedDate=today;
   initDashboardCharts();
-  fetchDashboard(today); fetchAlerts(); fetchHealth(); fetchAiStatus();
   setInterval(()=>{if(selectedDate===getTodayStr()) fetchDashboard(selectedDate);},3000);
-  setInterval(fetchAlerts,5000);
   setInterval(fetchHealth,10000);
-  setInterval(fetchAiStatus,1500);
 }
 document.addEventListener('DOMContentLoaded',initPolling);
 
@@ -988,10 +860,10 @@ function empRenderTable(emps) {
       : `<span class="role-chip">${escHtml(emp.TenVaiTro || '--')}</span>`;
     const faceHtml = emp.DaDangKyKhuonMat
       ? `<span class="badge badge-green">Đã đăng ký</span>`
-      : `<button class="btn btn-ghost btn-sm" onclick="openFaceModal(${emp.MaNV}, '${escHtml(emp.HoTen)}')" title="Đăng ký khuôn mặt">
+      : `<a class="btn btn-ghost btn-sm" href="${escHtml(_phpEmployeeUrl)}" title="Đăng ký khuôn mặt trong giao diện PHP">
            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="width:13px;height:13px;"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-           Chưa đăng ký
-         </button>`;
+           Đăng ký trong quản lý nhân viên
+         </a>`;
     return `
     <tr>
       <td><div class="emp-cell"><div class="emp-avatar">${av}</div><div><div class="emp-name">${escHtml(emp.HoTen)}</div><div class="emp-id">NV${String(emp.MaNV).padStart(3,'0')}</div></div></div></td>
@@ -1095,169 +967,81 @@ async function submitEdit() {
   finally { btn.disabled = false; btn.textContent = 'Lưu thay đổi'; }
 }
 
-/* --- Modal FACE --- */
-let _faceEnrollment = null;
-const _facePoseLabels = ['Nhìn thẳng', 'Quay trái', 'Quay phải', 'Ngẩng lên', 'Cúi xuống'];
-const _facePoseKeys = ['frontal', 'left', 'right', 'up', 'down'];
-let _facePosePollTimer = null;
-let _facePoseStableSince = null;
-let _facePosePollingBusy = false;
-let _faceCaptureBusy = false;
-
-function stopFacePosePolling() {
-  if (_facePosePollTimer) clearInterval(_facePosePollTimer);
-  _facePosePollTimer = null;
-  _facePoseStableSince = null;
-}
-
-async function pollFacePose() {
-  if (!_faceEnrollment || _facePosePollingBusy || _faceCaptureBusy) return;
-  _facePosePollingBusy = true;
-  try {
-    const {maNV, sessionId, captured} = _faceEnrollment;
-    const response = await fetch(`/api/employees/${maNV}/face/register`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'pose', session_id:sessionId})
-    });
-    const data = await response.json();
-    if (response.status === 400 && /session|hết hạn|không hợp lệ/i.test(data.message || '')) {
-      stopFacePosePolling();
-      _faceEnrollment = null;
-      throw new Error('Session đã hết hạn. Đóng modal rồi mở lại để bắt đầu phiên mới.');
-    }
-    const expectedIndex = Math.min(captured, 4);
-    const expected = _facePoseKeys[expectedIndex];
-    const poseTitle = `Góc ${expectedIndex + 1}/5 — ${_facePoseLabels[expectedIndex]}`;
-    document.getElementById('face-enrollment-pose').textContent = poseTitle;
-    const currentLabel = ({frontal:'Nhìn thẳng',left:'Quay trái',right:'Quay phải',up:'Ngẩng lên',down:'Cúi xuống',no_face:'Không thấy mặt',multiple_faces:'Nhiều khuôn mặt',unknown:'Chưa xác định',between:'Đang chuyển hướng'})[data.current_pose] || 'Chưa có dữ liệu';
-    const angles = Number.isFinite(data.yaw) && Number.isFinite(data.pitch)
-      ? ` · yaw ${data.yaw.toFixed(0)}°, pitch ${data.pitch.toFixed(0)}°` : '';
-    document.getElementById('face-enrollment-current').textContent = `Phát hiện: ${currentLabel}${angles}`;
-    document.getElementById('face-enrollment-progress').textContent = `Đã chụp ${captured}/5 góc`;
-    const button = document.getElementById('face-enrollment-capture');
-    button.disabled = !response.ok || !data.pose_ok || expected !== data.expected_pose;
-    if (!response.ok) throw new Error(data.message || data.instruction || 'Không đọc được pose từ camera.');
-    document.getElementById('face-enrollment-message').textContent = data.instruction || 'Đang kiểm tra hướng đầu.';
-    if (!data.pose_ok) {
-      _facePoseStableSince = null;
-      return;
-    }
-    if (_facePoseStableSince === null) _facePoseStableSince = Date.now();
-    const heldMs = Date.now() - _facePoseStableSince;
-    if (heldMs >= 800) {
-      await captureFaceAngle(true);
-    } else {
-      document.getElementById('face-enrollment-message').textContent = `Đúng hướng, giữ yên ${((800-heldMs)/1000).toFixed(1)} giây...`;
-    }
-  } catch(e) {
-    _facePoseStableSince = null;
-    document.getElementById('face-enrollment-capture').disabled = true;
-    document.getElementById('face-enrollment-message').textContent = e.message;
-  } finally {
-    _facePosePollingBusy = false;
-  }
-}
-
-async function openFaceModal(maNV, hoTen, flow = null) {
-  stopFacePosePolling();
-  const employeeCode = `NV${String(maNV).padStart(3, '0')}`;
-  document.getElementById('modal-face-title').textContent = flow?.isNewEmployee ? 'Bước 2/3 — Đăng ký khuôn mặt' : 'Đăng ký khuôn mặt';
-  document.getElementById('modal-face-sub').textContent = `Nhân viên: ${hoTen} (${employeeCode})`;
-  document.getElementById('face-enrollment-body').hidden = false;
-  document.getElementById('face-enrollment-complete').hidden = true;
-  document.getElementById('face-modal-close-btn').textContent = 'Hủy';
-  openModal('modal-face');
-  document.getElementById('face-enrollment-capture').disabled = true;
-  document.getElementById('face-enrollment-pose').textContent = 'Đang khởi tạo AI...';
-  try {
-    const resp = await fetch(`/api/employees/${maNV}/face/register`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start'})});
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.message || 'Không thể khởi tạo đăng ký');
-    _faceEnrollment = {maNV, sessionId:data.session_id, captured:0, flow};
-    document.getElementById('face-enrollment-pose').textContent = `Góc 1/5 — ${_facePoseLabels[0]}`;
-    document.getElementById('face-enrollment-progress').textContent = 'Đã chụp 0/5 góc';
-    document.getElementById('face-enrollment-current').textContent = 'Đang kiểm tra hướng đầu...';
-    document.getElementById('face-enrollment-message').textContent = 'Nhìn thẳng camera. Hướng đúng ổn định 0.8 giây sẽ tự chụp.';
-    document.getElementById('face-enrollment-capture').disabled = true;
-    _facePosePollTimer = setInterval(pollFacePose, 250);
-    pollFacePose();
-  } catch(e) {
-    document.getElementById('face-enrollment-pose').textContent = 'Không thể bắt đầu';
-    document.getElementById('face-enrollment-message').textContent = e.message;
-  }
-}
-async function captureFaceAngle(autoCapture=false) {
-  if (!_faceEnrollment) return;
-  _faceCaptureBusy = true;
-  _facePoseStableSince = null;
-  const btn = document.getElementById('face-enrollment-capture'); btn.disabled = true;
-  document.getElementById('face-enrollment-message').textContent = autoCapture ? 'Pose ổn định, đang chụp...' : 'Đang xác minh hướng trên frame chụp...';
-  try {
-    const resp = await fetch(`/api/employees/${_faceEnrollment.maNV}/face/register`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'capture',session_id:_faceEnrollment.sessionId})});
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.message || 'Không chụp được góc này');
-    _faceEnrollment.captured = data.captured;
-    document.getElementById('face-enrollment-progress').textContent = `Đã chụp ${data.captured}/5 góc`;
-    if (data.captured < 5) {
-      document.getElementById('face-enrollment-pose').textContent = `Góc ${data.captured+1}/5 — ${_facePoseLabels[data.captured]}`;
-      document.getElementById('face-enrollment-message').textContent = `Đã nhận góc ${data.captured}. ${_facePoseLabels[data.captured]} để tiếp tục.`;
-      return;
-    }
-    stopFacePosePolling();
-    const done = await fetch(`/api/employees/${_faceEnrollment.maNV}/face/register`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'complete',session_id:_faceEnrollment.sessionId})});
-    const result = await done.json();
-    if (!done.ok) throw new Error(result.message || 'Không lưu được embedding');
-    const flow = _faceEnrollment.flow;
-    _faceEnrollment = null;
-    await empLoadEmployees();
-    if (flow?.isNewEmployee) {
-      document.getElementById('modal-face-title').textContent = 'Bước 3/3 — Hoàn tất';
-      document.getElementById('face-enrollment-body').hidden = true;
-      document.getElementById('face-enrollment-complete').hidden = false;
-      document.getElementById('face-complete-name').textContent = flow.employeeName;
-      document.getElementById('face-complete-code').textContent = `Mã nhân viên: ${flow.employeeCode}`;
-      document.getElementById('face-complete-role').textContent = flow.roleName;
-      document.getElementById('face-modal-close-btn').textContent = 'Hoàn tất';
-    } else {
-      document.getElementById('face-enrollment-pose').textContent = 'Đăng ký hoàn tất';
-      document.getElementById('face-enrollment-message').textContent = 'Đã lưu đủ 5 embedding vào FaceEmbedding.';
-      showToast('Đăng ký khuôn mặt thành công', 'success');
-      setTimeout(() => closeModal('modal-face'), 700);
-    }
-  } catch(e) {
-    document.getElementById('face-enrollment-message').textContent = e.message;
-  } finally {
-    _faceCaptureBusy = false;
-  }
-}
-async function closeFaceModal() {
-  stopFacePosePolling();
-  if (_faceEnrollment) fetch(`/api/employees/${_faceEnrollment.maNV}/face/register`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',session_id:_faceEnrollment.sessionId})}).catch(()=>{});
-  _faceEnrollment = null;
-  closeModal('modal-face');
-}
+/* Enrollment is owned by the PHP/MariaDB employee flow. */
+function openFaceModal() { window.location.assign(_phpEmployeeUrl); }
 
 let _faceRecognitionTimer = null;
+let _faceRecognitionSessionId = null;
+let _faceRecognitionPollBusy = false;
 async function pollFaceRecognition() {
+  if (!_faceRecognitionSessionId || _faceRecognitionPollBusy) return;
+  _faceRecognitionPollBusy = true;
   try {
-    const response = await fetch('/api/face/identify/camera', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const response = await fetch(`/api/face/recognition-sessions/${encodeURIComponent(_faceRecognitionSessionId)}`, {cache:'no-store'});
     const data = await response.json();
     const el = document.getElementById('face-recognition-result');
     if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
-    el.textContent = data.status === 'MATCH' ? `${data.HoTen} (MaNV ${data.MaNV}) · ${(data.similarity*100).toFixed(1)}%` : `${data.status || 'UNKNOWN'} · ${data.similarity == null ? '--' : (data.similarity*100).toFixed(1)+'%'}`;
-    el.className = data.match ? 'text-sm' : 'text-sm text-muted';
-  } catch(e) { document.getElementById('face-recognition-result').textContent = e.message; }
+    const state = data.state || 'CAPTURING';
+    const result = data.result || {};
+    if (state === 'CAPTURING') {
+      el.textContent = `ĐANG QUÉT KHUÔN MẶT · ${data.progress || `${data.captured_frames || 0}/3`}`;
+      el.className = 'text-sm';
+    } else if (state === 'PROCESSING') {
+      el.textContent = 'ĐANG XỬ LÝ...';
+      el.className = 'text-sm';
+    } else if (state === 'COMPLETED') {
+      if (result.recognized) {
+        el.textContent = `✓ ${result.ho_ten || 'Nhân viên'} (MaNV ${result.ma_nv}) · ${(result.score * 100).toFixed(1)}%`;
+        el.className = 'text-sm';
+      } else {
+        el.textContent = result.reason === 'UNKNOWN' ? 'UNKNOWN · Không xác định khuôn mặt' : 'THỬ LẠI';
+        el.className = 'text-sm text-muted';
+      }
+      stopFaceRecognitionPolling();
+    } else if (state === 'ABORTED') {
+      el.textContent = `THỬ LẠI · ${result.retry_reason || result.reason || 'Phiên bị hủy'}`;
+      el.className = 'text-sm text-muted';
+      stopFaceRecognitionPolling();
+    }
+  } catch(e) {
+    document.getElementById('face-recognition-result').textContent = e.message;
+    stopFaceRecognitionPolling();
+  } finally { _faceRecognitionPollBusy = false; }
+}
+function stopFaceRecognitionPolling() {
+  if (_faceRecognitionTimer) clearInterval(_faceRecognitionTimer);
+  _faceRecognitionTimer = null;
+  _faceRecognitionSessionId = null;
+  const button = document.getElementById('face-recognition-toggle');
+  button.textContent = 'Bắt đầu nhận diện';
+  button.disabled = false;
 }
 function toggleFaceRecognition() {
   const button = document.getElementById('face-recognition-toggle');
   if (_faceRecognitionTimer) {
-    clearInterval(_faceRecognitionTimer); _faceRecognitionTimer = null;
-    button.textContent = 'Bắt đầu nhận diện';
+    stopFaceRecognitionPolling();
+    document.getElementById('face-recognition-result').textContent = 'Đã dừng chờ kết quả; session hiện tại sẽ tự kết thúc trong giới hạn thời gian.';
     return;
   }
-  button.textContent = 'Dừng nhận diện';
-  pollFaceRecognition();
-  _faceRecognitionTimer = setInterval(pollFaceRecognition, 1200);
+  button.disabled = true;
+  document.getElementById('face-recognition-result').textContent = 'ĐANG KHỞI TẠO SESSION...';
+  fetch('/api/face/recognition-sessions', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
+      _faceRecognitionSessionId = data.session_id;
+      if (!_faceRecognitionSessionId) throw new Error('AI service không trả session ID.');
+      button.disabled = false;
+      button.textContent = 'Dừng nhận diện';
+      document.getElementById('face-recognition-result').textContent = 'ĐANG QUÉT KHUÔN MẶT · 0/3';
+      _faceRecognitionTimer = setInterval(pollFaceRecognition, 250);
+      pollFaceRecognition();
+    })
+    .catch((error) => {
+      document.getElementById('face-recognition-result').textContent = error.message;
+      button.textContent = 'Bắt đầu nhận diện';
+      button.disabled = false;
+    });
 }
 
 function empShowErr(id, msg) { const el=document.getElementById(id); if(el){el.textContent=msg;el.classList.add('show');} }

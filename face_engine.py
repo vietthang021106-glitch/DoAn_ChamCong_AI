@@ -1,12 +1,28 @@
 """InsightFace buffalo_l detection, embedding extraction, and head-pose estimation."""
 
+import hashlib
+import os
+from pathlib import Path
 import numpy as np
 import threading
+import inspect
 import cv2
 
 
-MODEL_NAME = "buffalo_l"
+PROJECT_ROOT = Path(__file__).resolve().parent
+MODEL_PACK_NAME = "buffalo_l"  # SCRFD detector and original recognition fallback
+MODEL_PROFILE = os.getenv("FACE_MODEL", "finetuned").strip().lower()
+if MODEL_PROFILE not in {"finetuned", "original"}:
+    raise RuntimeError("FACE_MODEL must be 'finetuned' or 'original'.")
+MODEL_NAME = f"buffalo_l_{MODEL_PROFILE}"
 EMBEDDING_DIMENSIONS = 512
+ACTIVE_MODEL_SHA256 = None
+FINETUNED_MODEL_RELATIVE_PATH = Path("models/finetuned/iresnet50_arcface_final.onnx")
+ORIGINAL_MODEL_RELATIVE_PATH = Path("models/buffalo_l/w600k_r50.onnx")
+EXPECTED_MODEL_SHA256 = {
+    "finetuned": "38bcf8038914effe0b6172012d5d76dbf183c5c5025edac0ee7656cdec1e1373",
+    "original": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+}
 DETECTION_MIN_SCORE = 0.5
 # Enrollment lowers SCRFD's candidate floor only while checking face count. A
 # captured face still has to pass ENROLLMENT_MIN_SCORE in the quality gate.
@@ -186,6 +202,8 @@ class FaceRecognitionEngine:
 
     def __init__(self):
         self._app = None
+        self._recognition_model = None
+        self._model_path = None
         self._initialized = False
         self._lock = threading.RLock()
 
@@ -194,37 +212,79 @@ class FaceRecognitionEngine:
     # ------------------------------------------------------------------
 
     def initialize(self):
-        """
-        Khởi tạo InsightFace FaceAnalysis với model buffalo_l, CPU only.
-        Gọi một lần khi server khởi động.
+        """Load the Buffalo SCRFD detector and the selected recognition ONNX.
 
-        Raises:
-            RuntimeError nếu InsightFace không cài hoặc model lỗi.
+        Fine-tuned mode reuses InsightFace's ArcFaceONNX adapter for the exact
+        112x112 five-landmark alignment and 127.5/127.5 normalization. The
+        original profile keeps the recognition graph shipped with buffalo_l.
         """
+        global ACTIVE_MODEL_SHA256
         with self._lock:
             if self._initialized:
                 return
 
             try:
                 from insightface.app import FaceAnalysis
-            except ImportError as e:
+            except ImportError as exc:
                 raise RuntimeError(
-                    f"insightface chua duoc cai dat. Chay: pip install insightface onnxruntime\n"
-                    f"Chi tiet: {e}"
+                    f"insightface is not installed; install the clone dependencies. Details: {exc}"
+                ) from exc
+
+            model_path = PROJECT_ROOT / (
+                FINETUNED_MODEL_RELATIVE_PATH if MODEL_PROFILE == "finetuned"
+                else ORIGINAL_MODEL_RELATIVE_PATH
+            )
+            if not model_path.is_file():
+                raise RuntimeError(f"Selected {MODEL_NAME} ONNX is missing: {model_path}")
+            digest = hashlib.sha256()
+            with model_path.open("rb") as model_file:
+                for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            model_sha256 = digest.hexdigest()
+            if model_sha256 != EXPECTED_MODEL_SHA256[MODEL_PROFILE]:
+                raise RuntimeError(
+                    f"Selected {MODEL_NAME} SHA-256 mismatch: {model_sha256}"
                 )
 
             try:
+                allowed_modules = ["detection"] if MODEL_PROFILE == "finetuned" else ["detection", "recognition"]
                 self._app = FaceAnalysis(
-                    name=MODEL_NAME,
-                    allowed_modules=["detection", "recognition"],
+                    name=MODEL_PACK_NAME,
+                    root=str(PROJECT_ROOT),
+                    allowed_modules=allowed_modules,
                     providers=["CPUExecutionProvider"],
                 )
                 self._app.prepare(ctx_id=-1, det_size=(640, 640))
+
+                if MODEL_PROFILE == "finetuned":
+                    from insightface.model_zoo import get_model
+                    recognition_model = get_model(
+                        str(model_path), providers=["CPUExecutionProvider"]
+                    )
+                    if recognition_model is None:
+                        raise RuntimeError("InsightFace could not load the fine-tuned recognition ONNX.")
+                    recognition_model.prepare(ctx_id=-1)
+                    input_size = tuple(getattr(recognition_model, "input_size", ()))
+                    if input_size != (112, 112):
+                        raise RuntimeError(
+                            f"Fine-tuned recognition input must be 112x112; received {input_size}."
+                        )
+                    self._app.models["recognition"] = recognition_model
+                    self._recognition_model = recognition_model
+                else:
+                    self._recognition_model = self._app.models.get("recognition")
+                    if self._recognition_model is None:
+                        raise RuntimeError("Buffalo-L original recognition model did not load.")
+
+                self._model_path = model_path
+                ACTIVE_MODEL_SHA256 = model_sha256
                 self._initialized = True
-                print(f"[face_engine] FaceAnalysis ({MODEL_NAME}, CPU) san sang.")
-            except Exception as e:
+                print(f"[face_engine] {MODEL_NAME} + buffalo_l SCRFD (CPU) ready; SHA-256={model_sha256}.")
+            except Exception as exc:
                 self._app = None
-                raise RuntimeError(f"[face_engine] Khoi tao FaceAnalysis that bai: {e}")
+                self._recognition_model = None
+                self._model_path = None
+                raise RuntimeError(f"[face_engine] Failed to initialize {MODEL_NAME}: {exc}") from exc
 
     # ------------------------------------------------------------------
     # extract_embedding
@@ -303,9 +363,13 @@ class FaceRecognitionEngine:
 
             keypoints = getattr(face, "kps", None)
             pose = None
+            keypoint_payload = None
             if keypoints is not None:
                 try:
                     pose = estimate_head_pose(keypoints, frame.shape)
+                    keypoint_payload = np.asarray(
+                        keypoints, dtype=np.float64
+                    ).reshape(5, 2).tolist()
                 except (ValueError, cv2.error):
                     pose = None
             results.append({
@@ -313,6 +377,10 @@ class FaceRecognitionEngine:
                 "vector_bytes": embedding.astype("<f4", copy=False).tobytes(),
                 "bbox": [float(value) for value in bbox],
                 "detection_score": score,
+                # InsightFace SCRFD landmarks are the two eye centers, nose
+                # tip, and two mouth corners. They are for head-pose geometry,
+                # never pupil/gaze classification.
+                "keypoints": keypoint_payload,
                 "head_pose": pose,
             })
         return results
@@ -320,6 +388,89 @@ class FaceRecognitionEngine:
     def detect_enrollment_embeddings(self, frame):
         """Count lower-confidence SCRFD candidates for enrollment only."""
         return self.detect_embeddings(frame, detection_threshold=ENROLLMENT_DETECTION_FLOOR)
+
+    def detect_pose_faces(self, frame, detection_threshold=ENROLLMENT_DETECTION_FLOOR):
+        """Run SCRFD and solvePnP without invoking ArcFace recognition.
+
+        AUTO enrollment calls this for its per-frame pose/quality tracking. The
+        same detector instance and engine lock are used as ``detect_embeddings``;
+        ArcFace is reserved for the selected best frame. The temporary detector
+        threshold (needed by older InsightFace versions) is always restored.
+        """
+        if not self._initialized or self._app is None:
+            raise RuntimeError("Engine chua duoc khoi tao. Goi initialize() truoc.")
+        if (not isinstance(frame, np.ndarray) or frame.ndim != 3
+                or frame.shape[2] != 3 or frame.size == 0):
+            raise RuntimeError("Frame BGR dau vao khong hop le.")
+        try:
+            minimum_score = float(detection_threshold)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Detection threshold must be between 0 and 1.") from exc
+        if not np.isfinite(minimum_score) or not 0.0 <= minimum_score <= 1.0:
+            raise ValueError("Detection threshold must be between 0 and 1.")
+
+        with self._lock:
+            detector = getattr(self._app, "det_model", None)
+            detect = getattr(detector, "detect", None)
+            if not callable(detect):
+                raise RuntimeError("InsightFace SCRFD detector is unavailable.")
+            original_threshold = getattr(detector, "det_thresh", None)
+            lower_threshold = minimum_score < DETECTION_MIN_SCORE
+            supports_det_thresh = False
+            try:
+                supports_det_thresh = "det_thresh" in inspect.signature(detect).parameters
+            except (TypeError, ValueError):
+                pass
+            if lower_threshold and not supports_det_thresh and original_threshold is None:
+                raise RuntimeError("SCRFD does not expose a configurable detection threshold.")
+            try:
+                if lower_threshold and not supports_det_thresh:
+                    detector.det_thresh = minimum_score
+                kwargs = {"max_num": 0, "metric": "default"}
+                if supports_det_thresh:
+                    kwargs["det_thresh"] = minimum_score
+                bboxes, keypoints = detect(frame, **kwargs)
+            finally:
+                if lower_threshold and not supports_det_thresh:
+                    detector.det_thresh = original_threshold
+
+        if bboxes is None:
+            return []
+        try:
+            boxes = np.asarray(bboxes, dtype=np.float64)
+            points = None if keypoints is None else np.asarray(keypoints, dtype=np.float64)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("SCRFD returned malformed detections.") from exc
+        if boxes.size == 0:
+            return []
+        if boxes.ndim != 2 or boxes.shape[1] < 5:
+            raise RuntimeError("SCRFD returned malformed bounding boxes.")
+        if points is not None and (points.ndim != 3 or points.shape[1:] != (5, 2)):
+            points = None
+
+        results = []
+        for index, row in enumerate(boxes):
+            score = float(row[4])
+            bbox = row[:4]
+            if (not np.isfinite(score) or score < minimum_score or score > 1.0
+                    or not np.all(np.isfinite(bbox)) or bbox[2] <= bbox[0]
+                    or bbox[3] <= bbox[1]):
+                continue
+            keypoint_payload = None
+            pose = None
+            if points is not None and index < len(points) and np.all(np.isfinite(points[index])):
+                keypoint_payload = points[index].tolist()
+                try:
+                    pose = estimate_head_pose(points[index], frame.shape)
+                except (ValueError, cv2.error):
+                    pose = None
+            results.append({
+                "bbox": [float(value) for value in bbox],
+                "detection_score": score,
+                "keypoints": keypoint_payload,
+                "head_pose": pose,
+            })
+        return results
 
     def inspect_pose(self, frame):
         """
