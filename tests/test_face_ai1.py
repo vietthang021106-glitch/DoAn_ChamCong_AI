@@ -185,13 +185,13 @@ class FaceApiTests(unittest.TestCase):
 
     def test_legacy_enrollment_writer_is_retired(self):
         response = self.client.post("/api/employees/7/face/register", json={"action": "start"})
-        self.assertEqual(response.status_code, 410)
-        self.assertIn("PHP/MariaDB", response.json["message"])
+        self.assertEqual(response.status_code, 423)
+        self.assertEqual(response.json["code"], "CLONE_TEST_DB_WRITES_DISABLED")
 
     def test_flask_dashboard_renders_php_enrollment_link_and_three_snapshot_ui(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"/DoAn_ChamCong_AI/?action=index", response.data)
+        self.assertIn(b"http://127.0.0.1:8081/?action=index", response.data)
         self.assertIn(b"/api/face/recognition-sessions", response.data)
         self.assertNotIn(b"face-enrollment-preview", response.data)
 

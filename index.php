@@ -1,6 +1,126 @@
 <?php
 declare(strict_types=1);
 
+// PHP's built-in server invokes this file for every request. Pass existing
+// public assets back to the server instead of routing them through the login
+// controller (which otherwise returns HTML with status 200 for CSS/JS URLs).
+if (PHP_SAPI === 'cli-server') {
+    $requestedPath = rawurldecode((string)(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'));
+    $publicRoot = realpath(__DIR__ . '/public');
+    $candidate = realpath(__DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $requestedPath), DIRECTORY_SEPARATOR));
+    if ($publicRoot !== false && $candidate !== false && is_file($candidate)) {
+        $rootPrefix = rtrim(strtolower($publicRoot), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if (str_starts_with(strtolower($candidate), $rootPrefix)) {
+            return false;
+        }
+    }
+    if (str_starts_with(strtolower($requestedPath), '/public/')) {
+        http_response_code(404);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit('Static asset not found.');
+    }
+}
+
+require_once __DIR__ . '/Service/Environment.php';
+ProjectEnvironment::loadFile(__DIR__ . '/.env');
+
+require_once __DIR__ . '/Controller/DeviceApiController.php';
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$scriptDirectory = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
+$applicationBasePath = $scriptDirectory === '/' ? '' : rtrim($scriptDirectory, '/');
+$cloneTestDbWritesEnabled = getenv('CLONE_TEST_DB_WRITES_ENABLED') === '1';
+$cloneWriteApiPaths = [
+    '/api/chamcong',
+    '/api/device/camera-test',
+    '/api/device/face-test',
+    '/api/device/health-test',
+];
+if (!$cloneTestDbWritesEnabled && $method === 'POST' && in_array($requestPath, $cloneWriteApiPaths, true)) {
+    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(423);
+    echo json_encode([
+        'success' => false,
+        'code' => 'CLONE_TEST_DB_WRITES_DISABLED',
+        'message' => 'Ghi database test đang bị khóa; chỉ bật qua launcher clone khi đã chủ động cho phép.',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// Public device connectivity probe. It must not initialize a browser session.
+if ($requestPath === $applicationBasePath . '/api/device/ping') {
+    if ($method !== 'GET') {
+        header('Allow: GET');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->ping();
+}
+
+if ($requestPath === $applicationBasePath . '/api/device/camera-test') {
+    if ($method !== 'POST') {
+        header('Allow: POST');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->cameraTestUpload();
+}
+
+if ($requestPath === $applicationBasePath . '/api/device/camera-test/latest') {
+    if ($method !== 'GET') {
+        header('Allow: GET');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->latestCameraTestImage();
+}
+
+if ($requestPath === $applicationBasePath . '/api/device/camera-test/latest-db') {
+    if ($method !== 'GET') {
+        header('Allow: GET');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->latestCameraTestImageFromDatabase();
+}
+
+if ($requestPath === $applicationBasePath . '/api/device/camera-test/image') {
+    if ($method !== 'GET') {
+        header('Allow: GET');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->cameraTestImageById();
+}
+
+if ($requestPath === $applicationBasePath . '/api/device/integration-test') {
+    if ($method !== 'GET') {
+        header('Allow: GET');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->integrationTestIndex();
+}
+
+if ($requestPath === $applicationBasePath . '/api/device/face-test') {
+    if ($method !== 'POST') {
+        header('Allow: POST');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->faceTest();
+}
+
+if ($requestPath === $applicationBasePath . '/api/device/health-test') {
+    if ($method !== 'POST') {
+        header('Allow: POST');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->healthTest();
+}
+
 require_once __DIR__ . '/Security/CsrfToken.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -28,6 +148,8 @@ require_once __DIR__ . '/Controller/AiController.php';
 require_once __DIR__ . '/Controller/MonitoringController.php';
 require_once __DIR__ . '/Controller/MyController.php';
 require_once __DIR__ . '/Controller/FaceEnrollmentController.php';
+require_once __DIR__ . '/Controller/DeviceController.php';
+require_once __DIR__ . '/Controller/KioskController.php';
 
 $authController = new AuthController();
 $controller = new EmployeeController();
@@ -38,9 +160,45 @@ $aiController = new AiController();
 $monitoringController = new MonitoringController();
 $myController = new MyController();
 $faceEnrollmentController = new FaceEnrollmentController();
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$deviceController = new DeviceController();
+$kioskController = new KioskController();
 $action = $_GET['action'] ?? 'index';
-$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$cloneWriteActions = [
+    'store', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee',
+    'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift',
+    'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift',
+    'kiosk_record_attendance', 'face_enrollment_complete', 'face_registration_delete',
+];
+if (!$cloneTestDbWritesEnabled && $method === 'POST' && in_array($action, $cloneWriteActions, true)) {
+    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(423);
+    echo json_encode([
+        'success' => false,
+        'code' => 'CLONE_TEST_DB_WRITES_DISABLED',
+        'message' => 'Ghi database test đang bị khóa; chỉ bật qua launcher clone khi đã chủ động cho phép.',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($action === 'man-hinh-cham-cong' && $method === 'GET') {
+    $kioskController->index();
+    return;
+}
+
+if ($action === 'kiosk_record_attendance' && $method === 'POST') {
+    $kioskController->recordAttendance();
+    return;
+}
+
+if ($action === 'kiosk_recognition_start' && $method === 'POST') {
+    $kioskController->startRecognition();
+    return;
+}
+
+if ($action === 'kiosk_enrollment_status' && $method === 'GET') {
+    $faceEnrollmentController->deviceStatus();
+    return;
+}
 
 if ($requestPath === '/api/chamcong') {
     if ($method !== 'POST') {
@@ -52,14 +210,18 @@ if ($requestPath === '/api/chamcong') {
     return;
 }
 
-if ($method === 'GET' && !isset($_GET['action'])
-    && isset($_SESSION['user_id']) && (int)($_SESSION['ma_vai_tro'] ?? 0) === 2) {
-    header('Location: /?action=my', true, 302);
+if ($action === 'internal_face_gallery' && $method === 'GET') {
+    $aiController->internalFaceGallery();
     return;
 }
 
-if ($action === 'internal_face_gallery' && $method === 'GET') {
-    $aiController->internalFaceGallery();
+if ($action === 'face_recognition_start' && $method === 'POST') {
+    $aiController->startRecognitionSession();
+    return;
+}
+
+if ($action === 'face_recognition_status' && $method === 'GET') {
+    $aiController->recognitionSessionStatus();
     return;
 }
 
@@ -70,6 +232,11 @@ if ($action === 'face_image' && $method === 'GET') {
 
 if ($action === 'face_camera_frame' && $method === 'GET') {
     $faceEnrollmentController->frame();
+    return;
+}
+
+if ($action === 'face_enrollment_preview' && $method === 'GET') {
+    $faceEnrollmentController->sessionPreview();
     return;
 }
 
@@ -161,6 +328,21 @@ if ($action === 'update' && $method === 'POST') {
     return;
 }
 
+if ($action === 'delete_employee' && $method === 'POST') {
+    $controller->delete();
+    return;
+}
+
+if ($action === 'soft_delete_employee' && $method === 'POST') {
+    $controller->softDelete();
+    return;
+}
+
+if ($action === 'restore_employee' && $method === 'POST') {
+    $controller->restore();
+    return;
+}
+
 if ($action === 'shifts' && $method === 'GET') {
     $shiftController->index();
     return;
@@ -168,6 +350,16 @@ if ($action === 'shifts' && $method === 'GET') {
 
 if ($action === 'assign_shift' && $method === 'POST') {
     $shiftController->assign();
+    return;
+}
+
+if ($action === 'bulk_assign_shift' && $method === 'POST') {
+    $shiftController->bulkAssign();
+    return;
+}
+
+if ($action === 'copy_week_shifts' && $method === 'POST') {
+    $shiftController->copyWeek();
     return;
 }
 
@@ -206,6 +398,16 @@ if ($action === 'attendance' && $method === 'GET') {
     return;
 }
 
+if ($action === 'live_attendance_feed' && $method === 'GET') {
+    $attendanceController->liveAttendanceFeed();
+    return;
+}
+
+if ($action === 'devices' && $method === 'GET') {
+    $deviceController->index();
+    return;
+}
+
 if ($action === 'scan_history_image' && $method === 'GET') {
     $attendanceController->sendScanHistoryImage();
     return;
@@ -216,14 +418,11 @@ if ($action === 'monitoring' && $method === 'GET') {
     return;
 }
 
-if (in_array($action, ['health', 'alerts'], true) && $method === 'GET') {
+if ($action === 'health' && $method === 'GET') {
     $query = $_GET;
     $query['action'] = 'monitoring';
-    if ($action === 'health' && isset($query['page'])) {
+    if (isset($query['page'])) {
         $query['health_page'] = $query['page'];
-    }
-    if ($action === 'alerts' && isset($query['page'])) {
-        $query['alert_page'] = $query['page'];
     }
     unset($query['page']);
     header('Location: /?' . http_build_query($query), true, 302);
@@ -250,11 +449,12 @@ if ($action === 'attendance_image_out' && $method === 'GET') {
     return;
 }
 
-if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'login', 'logout', 'shifts', 'assign_shift', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'attendance', 'scan_history_image', 'health', 'alerts', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', ...array_keys($faceEnrollmentActions)], true)) {
+if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee', 'login', 'logout', 'shifts', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'attendance', 'live_attendance_feed', 'devices', 'scan_history_image', 'health', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_start', 'face_recognition_status', 'man-hinh-cham-cong', 'kiosk_record_attendance', 'kiosk_recognition_start', 'kiosk_enrollment_status', ...array_keys($faceEnrollmentActions)], true)) {
     $allowedMethods = match ($action) {
         'login' => 'GET, POST',
-        'store', 'update', 'logout', 'assign_shift', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift' => 'POST',
-        'internal_face_gallery', 'face_image', 'face_camera_frame', 'attendance_image_in', 'attendance_image_out', 'scan_history_image', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'health', 'alerts', 'monitoring' => 'GET',
+        'store', 'update', 'delete_employee', 'logout', 'soft_delete_employee', 'restore_employee', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'kiosk_record_attendance', 'kiosk_recognition_start' => 'POST',
+        'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_status', 'attendance_image_in', 'attendance_image_out', 'scan_history_image', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'health', 'monitoring', 'live_attendance_feed', 'devices', 'man-hinh-cham-cong', 'kiosk_enrollment_status' => 'GET',
+        'face_recognition_start' => 'POST',
         default => isset($faceEnrollmentActions[$action]) ? 'POST' : 'GET',
     };
     header('Allow: ' . $allowedMethods);

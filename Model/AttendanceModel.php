@@ -5,13 +5,68 @@ require_once __DIR__ . '/Database.php';
 
 final class AttendanceModel
 {
+    private ?PDO $connection;
+
+    public function __construct(?PDO $connection = null)
+    {
+        $this->connection = $connection;
+    }
+
     public function findEmployees(): array
     {
-        return Database::getConnection()->query(<<<'SQL'
+        $connection = $this->connection ?? Database::getConnection();
+        $activeEmployee = Database::activeEmployeePredicate('', $connection);
+        return $connection->query(<<<SQL
             SELECT MaNV, HoTen
             FROM NhanVien
+            WHERE {$activeEmployee}
             ORDER BY MaNV
             SQL)->fetchAll();
+    }
+
+    /** Đọc các lượt vào/ra gần nhất để màn hình giám sát cập nhật chỉ đọc. */
+    public function findRecentPunches(int $limit = 6): array
+    {
+        $connection = $this->connection ?? Database::getConnection();
+        $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
+        $statement = $connection->prepare(<<<SQL
+            SELECT MaCC, MaNV, HoTen, MaCa, TenCa, EventTime, PunchType
+            FROM (
+                SELECT
+                    CC.MaCC,
+                    CC.MaNV,
+                    NV.HoTen,
+                    CC.MaCa,
+                    CLV.TenCa,
+                    CC.GioVao AS EventTime,
+                    'IN' AS PunchType
+                FROM ChamCong CC
+                INNER JOIN NhanVien NV ON NV.MaNV = CC.MaNV
+                LEFT JOIN CaLamViec CLV ON CLV.MaCa = CC.MaCa
+                WHERE CC.GioVao IS NOT NULL AND {$activeEmployee}
+
+                UNION ALL
+
+                SELECT
+                    CC.MaCC,
+                    CC.MaNV,
+                    NV.HoTen,
+                    CC.MaCa,
+                    CLV.TenCa,
+                    CC.GioRa AS EventTime,
+                    'OUT' AS PunchType
+                FROM ChamCong CC
+                INNER JOIN NhanVien NV ON NV.MaNV = CC.MaNV
+                LEFT JOIN CaLamViec CLV ON CLV.MaCa = CC.MaCa
+                WHERE CC.GioRa IS NOT NULL AND {$activeEmployee}
+            ) AS PunchEvents
+            ORDER BY EventTime DESC, MaCC DESC, PunchType DESC
+            LIMIT :limit
+            SQL);
+        $statement->bindValue(':limit', max(1, min(50, $limit)), PDO::PARAM_INT);
+        $statement->execute();
+
+        return $statement->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
     /** Lấy trạng thái từng nhân viên trong ngày, gồm ca và cờ có ảnh bằng chứng. */
@@ -20,9 +75,14 @@ final class AttendanceModel
         ?int $employeeId = null,
         ?string $keyword = null,
         ?int $limit = null,
-        int $offset = 0
+        int $offset = 0,
+        ?string $status = null
     ): array {
+        $connection = $this->connection ?? Database::getConnection();
         [$filter, $params] = $this->employeeFilters($employeeId, $keyword, 'NV');
+        $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
+        $filter .= ' AND ' . $activeEmployee;
+        $filter .= $this->statusFilter($status);
         $start = $date . ' 00:00:00';
         $end = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $sql = <<<SQL
@@ -62,12 +122,42 @@ final class AttendanceModel
         return $this->fetchPage($sql, $params, $limit, $offset);
     }
 
-    public function countDaily(string $date, ?int $employeeId = null, ?string $keyword = null): int
+    public function countDaily(
+        string $date,
+        ?int $employeeId = null,
+        ?string $keyword = null,
+        ?string $status = null
+    ): int
     {
+        $connection = $this->connection ?? Database::getConnection();
         [$filter, $params] = $this->employeeFilters($employeeId, $keyword, 'NV');
-        $statement = Database::getConnection()->prepare(
-            "SELECT COUNT(*) FROM NhanVien NV WHERE 1 = 1 {$filter}"
-        );
+        $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
+        $filter .= ' AND ' . $activeEmployee;
+        $filter .= $this->statusFilter($status);
+        $start = $date . ' 00:00:00';
+        $end = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
+        $params += [
+            'work_date' => $date,
+            'attendance_start' => $start,
+            'attendance_end' => $end,
+        ];
+        $statement = $connection->prepare(<<<SQL
+            SELECT COUNT(*)
+            FROM NhanVien NV
+            LEFT JOIN PhanCaNhanVien PCN
+                ON PCN.MaNV = NV.MaNV AND PCN.NgayLamViec = :work_date
+            LEFT JOIN CaLamViec CLV ON CLV.MaCa = PCN.MaCa
+            LEFT JOIN ChamCong CC ON CC.MaCC = (
+                SELECT CC2.MaCC
+                FROM ChamCong CC2
+                WHERE CC2.MaNV = NV.MaNV
+                    AND CC2.GioVao >= :attendance_start
+                    AND CC2.GioVao < :attendance_end
+                ORDER BY CC2.GioVao ASC, CC2.MaCC ASC
+                LIMIT 1
+            )
+            WHERE 1 = 1 {$filter}
+            SQL);
         $statement->execute($params);
 
         return (int)$statement->fetchColumn();
@@ -80,9 +170,13 @@ final class AttendanceModel
         ?int $employeeId = null,
         ?string $keyword = null,
         ?int $limit = null,
-        int $offset = 0
+        int $offset = 0,
+        ?string $status = null
     ): array {
+        $connection = $this->connection ?? Database::getConnection();
         [$filter, $params] = $this->attendanceFilters($employeeId, $keyword);
+        $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
+        $filter .= $this->statusFilter($status);
         $endExclusive = (new DateTimeImmutable($toDate))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $sql = <<<SQL
             SELECT
@@ -103,6 +197,7 @@ final class AttendanceModel
             LEFT JOIN CaLamViec CLV ON CLV.MaCa = CC.MaCa
             WHERE CC.GioVao >= :from_date
                 AND CC.GioVao < :to_date
+                AND {$activeEmployee}
                 {$filter}
             ORDER BY CC.GioVao DESC, CC.MaCC DESC
             SQL;
@@ -118,20 +213,26 @@ final class AttendanceModel
         string $fromDate,
         string $toDate,
         ?int $employeeId = null,
-        ?string $keyword = null
+        ?string $keyword = null,
+        ?string $status = null
     ): int {
+        $connection = $this->connection ?? Database::getConnection();
         [$filter, $params] = $this->attendanceFilters($employeeId, $keyword);
+        $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
+        $filter .= $this->statusFilter($status);
         $endExclusive = (new DateTimeImmutable($toDate))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $params += [
             'from_date' => $fromDate . ' 00:00:00',
             'to_date' => $endExclusive,
         ];
-        $statement = Database::getConnection()->prepare(<<<SQL
+        $statement = $connection->prepare(<<<SQL
             SELECT COUNT(*)
             FROM ChamCong CC
             INNER JOIN NhanVien NV ON NV.MaNV = CC.MaNV
+            LEFT JOIN CaLamViec CLV ON CLV.MaCa = CC.MaCa
             WHERE CC.GioVao >= :from_date
                 AND CC.GioVao < :to_date
+                AND {$activeEmployee}
                 {$filter}
             SQL);
         $statement->execute($params);
@@ -162,8 +263,11 @@ final class AttendanceModel
 
     public function employeeExists(int $employeeId): bool
     {
-        $statement = Database::getConnection()->prepare(
-            'SELECT 1 FROM NhanVien WHERE MaNV = :employee_id LIMIT 1'
+        $connection = $this->connection ?? Database::getConnection();
+        $lockSuffix = $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $activeEmployee = Database::activeEmployeePredicate('', $connection);
+        $statement = $connection->prepare(
+            'SELECT 1 FROM NhanVien WHERE MaNV = :employee_id AND ' . $activeEmployee . ' LIMIT 1' . $lockSuffix
         );
         $statement->execute(['employee_id' => $employeeId]);
 
@@ -172,7 +276,8 @@ final class AttendanceModel
 
     public function findEmployeeShift(int $employeeId, string $date): ?array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $connection = $this->connection ?? Database::getConnection();
+        $statement = $connection->prepare(<<<'SQL'
             SELECT PCN.MaCa, CLV.TenCa, CLV.GioBatDau, CLV.GioKetThuc
             FROM PhanCaNhanVien PCN
             INNER JOIN CaLamViec CLV ON CLV.MaCa = PCN.MaCa
@@ -270,12 +375,36 @@ final class AttendanceModel
         return [$filters, $params];
     }
 
+    /** Filter the derived attendance state without applying it after pagination. */
+    private function statusFilter(?string $status): string
+    {
+        if ($status === null || $status === '') {
+            return '';
+        }
+
+        return match ($status) {
+            'not_checked' => ' AND CC.GioVao IS NULL',
+            'on_time_in' => ' AND CC.GioVao IS NOT NULL AND (CLV.GioBatDau IS NULL'
+                . ' OR TIME(CC.GioVao) <= CLV.GioBatDau)',
+            'working' => ' AND CC.GioVao IS NOT NULL AND CC.GioRa IS NULL',
+            'late' => ' AND CC.GioVao IS NOT NULL AND CLV.GioBatDau IS NOT NULL'
+                . ' AND TIME(CC.GioVao) > CLV.GioBatDau',
+            'on_time_out' => ' AND CC.GioRa IS NOT NULL AND (CLV.GioKetThuc IS NULL'
+                . ' OR TIME(CC.GioRa) >= CLV.GioKetThuc)',
+            'early' => ' AND CC.GioRa IS NOT NULL AND CLV.GioKetThuc IS NOT NULL'
+                . ' AND TIME(CC.GioRa) < CLV.GioKetThuc',
+            'completed' => ' AND CC.GioVao IS NOT NULL AND CC.GioRa IS NOT NULL',
+            default => throw new InvalidArgumentException('Invalid attendance status filter.'),
+        };
+    }
+
     private function fetchPage(string $sql, array $params, ?int $limit, int $offset): array
     {
         if ($limit !== null) {
             $sql .= ' LIMIT :limit OFFSET :offset';
         }
-        $statement = Database::getConnection()->prepare($sql);
+        $connection = $this->connection ?? Database::getConnection();
+        $statement = $connection->prepare($sql);
         foreach ($params as $key => $value) {
             $statement->bindValue(':' . $key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
         }

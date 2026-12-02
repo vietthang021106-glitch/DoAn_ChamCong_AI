@@ -53,14 +53,20 @@ class WebcamSource(CameraSource):
         self._lock = threading.Lock()
         self._sequence = 0
         self._first: FramePacket | None = None
+        self._selected_index: int | None = None
+        self._selected_backend: str | None = None
+        self._open_failures: list[str] = []
         backends = ([cv2.CAP_MSMF, cv2.CAP_DSHOW, cv2.CAP_ANY]
                     if sys.platform == "win32" else [cv2.CAP_ANY])
+        backend_names = {cv2.CAP_MSMF: "MSMF", cv2.CAP_DSHOW: "DSHOW", cv2.CAP_ANY: "AUTO"}
         for index in indexes:
             for backend in backends:
                 capture = None
+                label = f"index {int(index)} / {backend_names.get(backend, str(backend))}"
                 try:
                     capture = cv2.VideoCapture(int(index), backend)
                     if not capture.isOpened():
+                        self._open_failures.append(f"{label}: open failed")
                         capture.release()
                         continue
                     capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
@@ -73,15 +79,26 @@ class WebcamSource(CameraSource):
                             packet = FramePacket(frame.copy(), 1, time.monotonic())
                             break
                     if packet is None:
+                        self._open_failures.append(f"{label}: opened but no frame")
                         capture.release()
                         continue
                     self._capture = capture
                     self._sequence = 1
                     self._first = packet
+                    self._selected_index = int(index)
+                    self._selected_backend = backend_names.get(backend, str(backend))
                     return
-                except Exception:
+                except Exception as exception:
+                    self._open_failures.append(f"{label}: {type(exception).__name__}: {exception}")
                     if capture is not None:
                         capture.release()
+
+    def diagnostic(self) -> str:
+        if self.is_opened():
+            return f"Webcam đã mở tại index {self._selected_index} ({self._selected_backend})."
+        details = "; ".join(self._open_failures[-6:])
+        summary = "Không mở được webcam ở các index 0–5 hoặc không đọc được frame. Có thể camera đang bị ứng dụng khác sử dụng, Windows chưa cấp quyền, hoặc index camera khác."
+        return f"{summary} Chi tiết thử camera: {details}" if details else summary
 
     def is_opened(self) -> bool:
         return self._capture is not None and self._capture.isOpened()
@@ -238,6 +255,12 @@ class FramePump:
             if packet is None or time.monotonic() - packet.captured_at > self.stale_seconds:
                 return None
             return FramePacket(packet.frame.copy(), packet.sequence, packet.captured_at)
+
+    def diagnostic(self) -> str:
+        diagnostic = getattr(self.source, "diagnostic", None)
+        if callable(diagnostic):
+            return str(diagnostic())
+        return "Nguồn camera chưa có thông tin chẩn đoán chi tiết."
 
     def release(self) -> None:
         self._running = False

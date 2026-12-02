@@ -5,10 +5,17 @@ require_once __DIR__ . '/Database.php';
 
 final class ShiftModel
 {
+    private ?PDO $connection;
+
+    public function __construct(?PDO $connection = null)
+    {
+        $this->connection = $connection;
+    }
+
     /** Lấy toàn bộ danh mục ca cùng trạng thái và số lượt sử dụng. */
     public function findAll(): array
     {
-        return Database::getConnection()->query(<<<'SQL'
+        return $this->connection()->query(<<<'SQL'
             SELECT
                 CLV.MaCa,
                 CLV.TenCa,
@@ -25,7 +32,7 @@ final class ShiftModel
     /** Lấy riêng các ca đang sử dụng để phân ca mới hoặc đổi ca. */
     public function findActive(): array
     {
-        return Database::getConnection()->query(<<<'SQL'
+        return $this->connection()->query(<<<'SQL'
             SELECT MaCa, TenCa, GioBatDau, GioKetThuc
             FROM CaLamViec
             WHERE TrangThai = 1
@@ -36,7 +43,7 @@ final class ShiftModel
     /** Tìm một ca theo mã, không loại ca đã ngừng sử dụng khỏi lịch sử. */
     public function findById(int $shiftId): ?array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->connection()->prepare(<<<'SQL'
             SELECT MaCa, TenCa, GioBatDau, GioKetThuc, TrangThai
             FROM CaLamViec
             WHERE MaCa = :shift_id
@@ -50,9 +57,12 @@ final class ShiftModel
 
     public function findEmployees(): array
     {
-        return Database::getConnection()->query(<<<'SQL'
+        $pdo = $this->connection();
+        $activeEmployee = Database::activeEmployeePredicate('', $pdo);
+        return $pdo->query(<<<SQL
             SELECT MaNV, HoTen
             FROM NhanVien
+            WHERE {$activeEmployee}
             ORDER BY MaNV
             SQL)->fetchAll();
     }
@@ -60,7 +70,9 @@ final class ShiftModel
     /** Lấy các phân ca trong một ngày, kèm tên nhân viên và thông tin ca. */
     public function findAssignmentsByDate(string $date): array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $pdo = $this->connection();
+        $activeEmployee = Database::activeEmployeePredicate('NV', $pdo);
+        $statement = $pdo->prepare(<<<SQL
             SELECT
                 PCN.MaPhanCa,
                 PCN.MaNV,
@@ -73,7 +85,7 @@ final class ShiftModel
             FROM PhanCaNhanVien PCN
             INNER JOIN NhanVien NV ON NV.MaNV = PCN.MaNV
             INNER JOIN CaLamViec CLV ON CLV.MaCa = PCN.MaCa
-            WHERE PCN.NgayLamViec = :work_date
+            WHERE PCN.NgayLamViec = :work_date AND {$activeEmployee}
             ORDER BY NV.MaNV
             SQL);
         $statement->execute(['work_date' => $date]);
@@ -83,7 +95,9 @@ final class ShiftModel
 
     public function findAssignmentById(int $assignmentId): ?array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $pdo = $this->connection();
+        $activeEmployee = Database::activeEmployeePredicate('NV', $pdo);
+        $statement = $pdo->prepare(<<<SQL
             SELECT
                 PCN.MaPhanCa,
                 PCN.MaNV,
@@ -96,7 +110,7 @@ final class ShiftModel
             FROM PhanCaNhanVien PCN
             INNER JOIN NhanVien NV ON NV.MaNV = PCN.MaNV
             INNER JOIN CaLamViec CLV ON CLV.MaCa = PCN.MaCa
-            WHERE PCN.MaPhanCa = :assignment_id
+            WHERE PCN.MaPhanCa = :assignment_id AND {$activeEmployee}
             LIMIT 1
             SQL);
         $statement->execute(['assignment_id' => $assignmentId]);
@@ -107,7 +121,14 @@ final class ShiftModel
 
     public function employeeExists(int $employeeId): bool
     {
-        return $this->exists('NhanVien', 'MaNV', $employeeId);
+        $pdo = $this->connection();
+        $activeEmployee = Database::activeEmployeePredicate('', $pdo);
+        $statement = $pdo->prepare(
+            'SELECT 1 FROM NhanVien WHERE MaNV = :id AND ' . $activeEmployee . ' LIMIT 1'
+        );
+        $statement->execute(['id' => $employeeId]);
+
+        return $statement->fetchColumn() !== false;
     }
 
     public function shiftExists(int $shiftId): bool
@@ -118,7 +139,7 @@ final class ShiftModel
     /** Xác nhận ca còn được phép dùng cho phân ca mới. */
     public function isActiveShift(int $shiftId): bool
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->connection()->prepare(<<<'SQL'
             SELECT 1
             FROM CaLamViec
             WHERE MaCa = :shift_id AND TrangThai = 1
@@ -136,7 +157,7 @@ final class ShiftModel
         string $endTime,
         ?int $excludeShiftId = null
     ): bool {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->connection()->prepare(<<<'SQL'
             SELECT 1
             FROM CaLamViec
             WHERE TenCa = :name
@@ -163,7 +184,7 @@ final class ShiftModel
             return false;
         }
 
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->connection()->prepare(<<<'SQL'
             INSERT INTO CaLamViec (TenCa, GioBatDau, GioKetThuc, TrangThai)
             VALUES (:name, :start_time, :end_time, 1)
             SQL);
@@ -183,7 +204,7 @@ final class ShiftModel
      */
     public function updateShift(int $shiftId, string $name, string $startTime, string $endTime): string
     {
-        $pdo = Database::getConnection();
+        $pdo = $this->connection();
         $pdo->beginTransaction();
 
         try {
@@ -232,7 +253,7 @@ final class ShiftModel
     /** Xóa ca chỉ khi không còn phân ca hoặc chấm công tham chiếu đến ca đó. */
     public function deleteShift(int $shiftId): string
     {
-        $pdo = Database::getConnection();
+        $pdo = $this->connection();
         $pdo->beginTransaction();
 
         try {
@@ -288,7 +309,7 @@ final class ShiftModel
     /** Đếm riêng số phân ca và số lượt chấm công đang tham chiếu tới ca. */
     public function countUsage(int $shiftId): array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->connection()->prepare(<<<'SQL'
             SELECT
                 (SELECT COUNT(*) FROM PhanCaNhanVien WHERE MaCa = :assignment_shift_id) AS assignments,
                 (SELECT COUNT(*) FROM ChamCong WHERE MaCa = :attendance_shift_id) AS attendance
@@ -308,24 +329,287 @@ final class ShiftModel
     /** Tạo phân ca; nếu nhân viên đã có phân ca ngày đó thì cập nhật sang ca mới. */
     public function saveAssignment(int $employeeId, int $shiftId, string $date): void
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
-            INSERT INTO PhanCaNhanVien (MaNV, MaCa, NgayLamViec)
-            SELECT :employee_id, CLV.MaCa, :work_date
-            FROM CaLamViec CLV
-            WHERE CLV.MaCa = :shift_id AND CLV.TrangThai = 1
-            ON DUPLICATE KEY UPDATE MaCa = VALUES(MaCa)
-            SQL);
-        $statement->execute([
-            'employee_id' => $employeeId,
-            'shift_id' => $shiftId,
-            'work_date' => $date,
-        ]);
+        $pdo = $this->connection();
+        $ownsTransaction = !$pdo->inTransaction();
+        if ($ownsTransaction) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $activeEmployee = Database::activeEmployeePredicate('', $pdo);
+            $employee = $pdo->prepare(
+                'SELECT 1 FROM NhanVien WHERE MaNV = :employee_id AND ' . $activeEmployee . $lockSuffix
+            );
+            $employee->execute(['employee_id' => $employeeId]);
+            if ($employee->fetchColumn() === false) {
+                throw new InvalidArgumentException('Không thể phân ca cho nhân viên đã xóa hoặc không tồn tại.');
+            }
+
+            $shift = $pdo->prepare('SELECT 1 FROM CaLamViec WHERE MaCa = :shift_id AND TrangThai = 1' . $lockSuffix);
+            $shift->execute(['shift_id' => $shiftId]);
+            if ($shift->fetchColumn() === false) {
+                throw new InvalidArgumentException('Ca làm việc không tồn tại hoặc đã ngừng sử dụng.');
+            }
+
+            $find = $pdo->prepare(
+                'SELECT MaPhanCa, MaCa FROM PhanCaNhanVien WHERE MaNV = :employee_id AND NgayLamViec = :work_date' . $lockSuffix
+            );
+            $find->execute(['employee_id' => $employeeId, 'work_date' => $date]);
+            $existing = $find->fetch();
+            if ($existing !== false && (int)$existing['MaCa'] === $shiftId) {
+                if ($ownsTransaction) {
+                    $pdo->commit();
+                }
+                return;
+            }
+            $this->assertNoAttendanceForWorkday($pdo, $employeeId, $date);
+            if ($existing === false) {
+                $insert = $pdo->prepare(
+                    'INSERT INTO PhanCaNhanVien (MaNV, MaCa, NgayLamViec) VALUES (:employee_id, :shift_id, :work_date)'
+                );
+                $insert->execute(['employee_id' => $employeeId, 'shift_id' => $shiftId, 'work_date' => $date]);
+            } else {
+                $update = $pdo->prepare('UPDATE PhanCaNhanVien SET MaCa = :shift_id WHERE MaPhanCa = :assignment_id');
+                $update->execute(['shift_id' => $shiftId, 'assignment_id' => (int)$existing['MaPhanCa']]);
+            }
+            if ($ownsTransaction) {
+                $pdo->commit();
+            }
+        } catch (Throwable $exception) {
+            if ($ownsTransaction && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $exception;
+        }
+    }
+
+    /**
+     * Ghi lịch cho các nhân viên/ngày trong một transaction.
+     * Cặp nhân viên/ngày có sẵn sẽ đổi ca hoặc được đếm là bỏ qua nếu đã đúng ca.
+     */
+    public function bulkAssign(array $employeeIds, int $shiftId, string $startDate, string $endDate, array $weekdays): array
+    {
+        $employeeIds = array_values(array_unique(array_map('intval', $employeeIds)));
+        sort($employeeIds);
+        $weekdays = array_values(array_unique(array_map('intval', $weekdays)));
+        $pdo = $this->connection();
+        $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $pdo->beginTransaction();
+
+        try {
+            $this->requireActiveShiftForUpdate($pdo, $shiftId);
+            $this->requireEmployees($pdo, $employeeIds);
+
+            $result = ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
+            $find = $pdo->prepare(
+                'SELECT MaPhanCa, MaCa FROM PhanCaNhanVien WHERE MaNV = :employee_id AND NgayLamViec = :work_date' . $lockSuffix
+            );
+            $insert = $pdo->prepare(<<<'SQL'
+                INSERT INTO PhanCaNhanVien (MaNV, MaCa, NgayLamViec)
+                VALUES (:employee_id, :shift_id, :work_date)
+                SQL);
+            $update = $pdo->prepare(<<<'SQL'
+                UPDATE PhanCaNhanVien
+                SET MaCa = :shift_id
+                WHERE MaPhanCa = :assignment_id
+                SQL);
+
+            $date = new DateTimeImmutable($startDate);
+            $end = new DateTimeImmutable($endDate);
+            while ($date <= $end) {
+                if (in_array((int)$date->format('N'), $weekdays, true)) {
+                    $workDate = $date->format('Y-m-d');
+                    foreach ($employeeIds as $employeeId) {
+                        $result['processed']++;
+                        $find->execute(['employee_id' => $employeeId, 'work_date' => $workDate]);
+                        $existing = $find->fetch();
+                        if ($existing === false) {
+                            $this->assertNoAttendanceForWorkday($pdo, $employeeId, $workDate);
+                            $insert->execute([
+                                'employee_id' => $employeeId,
+                                'shift_id' => $shiftId,
+                                'work_date' => $workDate,
+                            ]);
+                            $result['created']++;
+                        } elseif ((int)$existing['MaCa'] === $shiftId) {
+                            $result['skipped']++;
+                        } else {
+                            $this->assertNoAttendanceForWorkday($pdo, $employeeId, $workDate);
+                            $update->execute(['shift_id' => $shiftId, 'assignment_id' => (int)$existing['MaPhanCa']]);
+                            $result['updated']++;
+                        }
+                    }
+                }
+                $date = $date->modify('+1 day');
+            }
+
+            $pdo->commit();
+            return $result;
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $exception;
+        }
+    }
+
+    /** Sao chép lịch một tuần sang tuần liền sau trong một transaction. */
+    public function copyWeek(string $sourceWeek, string $targetWeek): array
+    {
+        $pdo = $this->connection();
+        $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $activeEmployee = Database::activeEmployeePredicate('NV', $pdo);
+        $pdo->beginTransaction();
+
+        try {
+            $sourceEnd = (new DateTimeImmutable($sourceWeek))->modify('+6 days')->format('Y-m-d');
+            $source = $pdo->prepare(<<<SQL
+                SELECT PCN.MaNV, PCN.MaCa, PCN.NgayLamViec
+                FROM PhanCaNhanVien PCN
+                INNER JOIN NhanVien NV ON NV.MaNV = PCN.MaNV AND {$activeEmployee}
+                WHERE PCN.NgayLamViec BETWEEN :start_date AND :end_date
+                ORDER BY PCN.NgayLamViec, PCN.MaNV
+                {$lockSuffix}
+                SQL);
+            $source->execute(['start_date' => $sourceWeek, 'end_date' => $sourceEnd]);
+            $assignments = $source->fetchAll();
+            if ($assignments === []) {
+                $pdo->commit();
+                return ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
+            }
+
+            $shiftIds = array_values(array_unique(array_map(static fn(array $row): int => (int)$row['MaCa'], $assignments)));
+            $this->requireActiveShifts($pdo, $shiftIds);
+            $employees = array_values(array_unique(array_map(static fn(array $row): int => (int)$row['MaNV'], $assignments)));
+            $this->requireEmployees($pdo, $employees);
+
+            $result = ['processed' => 0, 'created' => 0, 'updated' => 0, 'skipped' => 0];
+            $find = $pdo->prepare(
+                'SELECT MaPhanCa, MaCa FROM PhanCaNhanVien WHERE MaNV = :employee_id AND NgayLamViec = :work_date' . $lockSuffix
+            );
+            $insert = $pdo->prepare(<<<'SQL'
+                INSERT INTO PhanCaNhanVien (MaNV, MaCa, NgayLamViec)
+                VALUES (:employee_id, :shift_id, :work_date)
+                SQL);
+            $update = $pdo->prepare(<<<'SQL'
+                UPDATE PhanCaNhanVien
+                SET MaCa = :shift_id
+                WHERE MaPhanCa = :assignment_id
+                SQL);
+
+            foreach ($assignments as $assignment) {
+                $sourceDate = new DateTimeImmutable((string)$assignment['NgayLamViec']);
+                $dateOffset = (int)(new DateTimeImmutable($sourceWeek))->diff($sourceDate)->days;
+                $targetDate = (new DateTimeImmutable($targetWeek))->modify('+' . $dateOffset . ' days')->format('Y-m-d');
+                $employeeId = (int)$assignment['MaNV'];
+                $shiftId = (int)$assignment['MaCa'];
+                $result['processed']++;
+
+                $find->execute(['employee_id' => $employeeId, 'work_date' => $targetDate]);
+                $existing = $find->fetch();
+                if ($existing === false) {
+                    $this->assertNoAttendanceForWorkday($pdo, $employeeId, $targetDate);
+                    $insert->execute(['employee_id' => $employeeId, 'shift_id' => $shiftId, 'work_date' => $targetDate]);
+                    $result['created']++;
+                } elseif ((int)$existing['MaCa'] === $shiftId) {
+                    $result['skipped']++;
+                } else {
+                    $this->assertNoAttendanceForWorkday($pdo, $employeeId, $targetDate);
+                    $update->execute(['shift_id' => $shiftId, 'assignment_id' => (int)$existing['MaPhanCa']]);
+                    $result['updated']++;
+                }
+            }
+
+            $pdo->commit();
+            return $result;
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $exception;
+        }
+    }
+
+    private function requireActiveShiftForUpdate(PDO $pdo, int $shiftId): void
+    {
+        $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $statement = $pdo->prepare('SELECT 1 FROM CaLamViec WHERE MaCa = :shift_id AND TrangThai = 1' . $lockSuffix);
+        $statement->execute(['shift_id' => $shiftId]);
+        if ($statement->fetchColumn() === false) {
+            throw new InvalidArgumentException('Ca làm việc không tồn tại hoặc đã ngừng sử dụng.');
+        }
+    }
+
+    private function requireActiveShifts(PDO $pdo, array $shiftIds): void
+    {
+        $placeholders = implode(',', array_fill(0, count($shiftIds), '?'));
+        $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $statement = $pdo->prepare("SELECT MaCa FROM CaLamViec WHERE TrangThai = 1 AND MaCa IN ({$placeholders}){$lockSuffix}");
+        $statement->execute($shiftIds);
+        if (count($statement->fetchAll(PDO::FETCH_COLUMN)) !== count($shiftIds)) {
+            throw new InvalidArgumentException('Tuần nguồn có ca đã ngừng sử dụng; không thể sao chép lịch này.');
+        }
+    }
+
+    private function requireEmployees(PDO $pdo, array $employeeIds): void
+    {
+        if ($employeeIds === []) {
+            throw new InvalidArgumentException('Không có nhân viên hợp lệ để phân ca.');
+        }
+        $placeholders = implode(',', array_fill(0, count($employeeIds), '?'));
+        $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $activeEmployee = Database::activeEmployeePredicate('', $pdo);
+        $statement = $pdo->prepare(
+            "SELECT MaNV FROM NhanVien WHERE {$activeEmployee} AND MaNV IN ({$placeholders}){$lockSuffix}"
+        );
+        $statement->execute($employeeIds);
+        if (count($statement->fetchAll(PDO::FETCH_COLUMN)) !== count($employeeIds)) {
+            throw new InvalidArgumentException('Danh sách có nhân viên không còn tồn tại.');
+        }
     }
 
     /** Đổi ca của bản phân công đã tồn tại mà không thay nhân viên/ngày. */
     public function updateAssignmentShift(int $assignmentId, int $shiftId): void
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $pdo = $this->connection();
+        $ownsTransaction = !$pdo->inTransaction();
+        if ($ownsTransaction) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $activeEmployee = Database::activeEmployeePredicate('', $pdo);
+            $assignment = $pdo->prepare('SELECT MaNV, MaCa, NgayLamViec FROM PhanCaNhanVien WHERE MaPhanCa = :assignment_id' . $lockSuffix);
+            $assignment->execute(['assignment_id' => $assignmentId]);
+            $assignmentRow = $assignment->fetch();
+            if ($assignmentRow === false) {
+                throw new InvalidArgumentException('Không tìm thấy phân ca cần đổi.');
+            }
+            $employeeId = (int)$assignmentRow['MaNV'];
+
+            $employee = $pdo->prepare(
+                'SELECT 1 FROM NhanVien WHERE MaNV = :employee_id AND ' . $activeEmployee . $lockSuffix
+            );
+            $employee->execute(['employee_id' => (int)$employeeId]);
+            if ($employee->fetchColumn() === false) {
+                throw new InvalidArgumentException('Không thể đổi ca cho nhân viên đã xóa.');
+            }
+
+            $shift = $pdo->prepare('SELECT 1 FROM CaLamViec WHERE MaCa = :shift_id AND TrangThai = 1' . $lockSuffix);
+            $shift->execute(['shift_id' => $shiftId]);
+            if ($shift->fetchColumn() === false) {
+                throw new InvalidArgumentException('Ca làm việc không tồn tại hoặc đã ngừng sử dụng.');
+            }
+
+            if ((int)$assignmentRow['MaCa'] === $shiftId) {
+                if ($ownsTransaction) {
+                    $pdo->commit();
+                }
+                return;
+            }
+            $this->assertNoAttendanceForWorkday($pdo, $employeeId, (string)$assignmentRow['NgayLamViec']);
+
+            $statement = $pdo->prepare(<<<'SQL'
             UPDATE PhanCaNhanVien
             SET MaCa = :shift_id
             WHERE MaPhanCa = :assignment_id
@@ -334,17 +618,29 @@ final class ShiftModel
                     WHERE MaCa = :active_shift_id AND TrangThai = 1
                 )
             SQL);
-        $statement->execute([
-            'shift_id' => $shiftId,
-            'assignment_id' => $assignmentId,
-            'active_shift_id' => $shiftId,
-        ]);
+            $statement->execute([
+                'shift_id' => $shiftId,
+                'assignment_id' => $assignmentId,
+                'active_shift_id' => $shiftId,
+            ]);
+            if ($statement->rowCount() !== 1) {
+                throw new RuntimeException('Shift assignment update did not affect one row.');
+            }
+            if ($ownsTransaction) {
+                $pdo->commit();
+            }
+        } catch (Throwable $exception) {
+            if ($ownsTransaction && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $exception;
+        }
     }
 
     /** Hủy phân ca nguyên tử; giữ phân công nếu đã phát sinh chấm công trong ngày đó. */
     public function unassignAssignment(int $assignmentId): array
     {
-        $pdo = Database::getConnection();
+        $pdo = $this->connection();
         $pdo->beginTransaction();
         try {
             $statement = $pdo->prepare(<<<'SQL'
@@ -396,9 +692,27 @@ final class ShiftModel
         }
     }
 
+    /** Preserve the shift recorded for an employee who has already checked in on this workday. */
+    private function assertNoAttendanceForWorkday(PDO $pdo, int $employeeId, string $date): void
+    {
+        $dayEnd = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
+        $lockSuffix = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $attendance = $pdo->prepare(
+            'SELECT MaCC FROM ChamCong WHERE MaNV = :employee_id AND GioVao >= :day_start AND GioVao < :day_end LIMIT 1' . $lockSuffix
+        );
+        $attendance->execute([
+            'employee_id' => $employeeId,
+            'day_start' => $date . ' 00:00:00',
+            'day_end' => $dayEnd,
+        ]);
+        if ($attendance->fetchColumn() !== false) {
+            throw new InvalidArgumentException('Không thể tạo hoặc đổi phân ca ngày ' . $date . ' vì nhân viên đã chấm công.');
+        }
+    }
+
     private function exists(string $table, string $column, int $id): bool
     {
-        $statement = Database::getConnection()->prepare(
+        $statement = $this->connection()->prepare(
             "SELECT 1 FROM {$table} WHERE {$column} = :id LIMIT 1"
         );
         $statement->execute(['id' => $id]);
@@ -406,9 +720,14 @@ final class ShiftModel
         return $statement->fetchColumn() !== false;
     }
 
+    private function connection(): PDO
+    {
+        return $this->connection ?? Database::getConnection();
+    }
+
     private function setShiftStatus(int $shiftId, int $status): bool
     {
-        $statement = Database::getConnection()->prepare(
+        $statement = $this->connection()->prepare(
             'UPDATE CaLamViec SET TrangThai = :status WHERE MaCa = :shift_id'
         );
         $statement->execute(['status' => $status, 'shift_id' => $shiftId]);
